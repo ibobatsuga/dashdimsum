@@ -261,7 +261,7 @@ function populateSelects() {
   $('r-task-select').replaceChildren(
     ...(activeTasks.length
       ? activeTasks.map((t) => new Option(`#${t.code} [${agentById(t.agentId).nama}] ${t.title} (${STAGE_LABEL[t.stage]})`, t.id))
-      : [new Option('Belum ada tugas untuk di-refine', '')])
+      : [new Option('Belum ada tugas untuk direvisi', '')])
   );
 }
 
@@ -602,7 +602,7 @@ function renderTaskCard(task, { showAgent = true } = {}) {
 
   const btnRefine = el('button', 'btn btn-ai btn-sm');
   btnRefine.type = 'button';
-  btnRefine.append(svgIcon('spark', 'width:14px;height:14px;color:var(--indigo)'), document.createTextNode('Refine Task'));
+  btnRefine.append(svgIcon('spark', 'width:14px;height:14px;color:var(--indigo)'), document.createTextNode('Revisi Tugas'));
   btnRefine.addEventListener('click', () => openRefineModal(task.id));
 
   const btnEdit = el('button', 'btn btn-sm');
@@ -1295,7 +1295,7 @@ $('form-refine').addEventListener('submit', async (e) => {
       }
     }
 
-    setMsg(msg, 'Menyimpan refinement ke vps-dimsum...');
+    setMsg(msg, 'Menyimpan revisi tugas ke vps-dimsum...');
     await api(`/api/tasks/${taskId}/refine`, {
       method: 'POST',
       json: {
@@ -1307,7 +1307,7 @@ $('form-refine').addEventListener('submit', async (e) => {
     });
     closeModals();
     await refreshState(true);
-    toast('Refinement tugas tersimpan & disinkronkan ke Muse');
+    toast('Revisi tugas tersimpan & disinkronkan ke Muse');
   } catch (err) {
     setMsg(msg, err.message, 'err');
   } finally {

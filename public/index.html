@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <title>Dimsum Command Center — VPS-DIMSUM</title>
+  <title>Dashboard — Command Center VPS-DIMSUM</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@500;600;700&display=swap" rel="stylesheet">
@@ -52,7 +52,7 @@
   <div class="login-card">
     <div class="login-brand">
       <svg class="i" style="width:28px;height:28px"><use href="#i-brand"/></svg>
-      <span>dimsum</span>
+      <span>Dashboard</span>
     </div>
     <h1>Command Center</h1>
     <p class="login-sub">Pusat komando 4 Muse &amp; pengiriman media klien via Google Drive VPS-DIMSUM.</p>
@@ -77,7 +77,7 @@
   <header class="topbar">
     <div class="brand">
       <span class="brand-logo"><svg class="i" style="width:28px;height:28px"><use href="#i-brand"/></svg></span>
-      <span>dimsum</span>
+      <span>Dashboard</span>
     </div>
 
     <nav class="nav" aria-label="Menu utama">
@@ -128,7 +128,7 @@
           <svg class="i"><use href="#i-plus"/></svg>Perintah Baru
         </button>
         <button class="btn btn-ai" type="button" id="btn-quick-refine">
-          <svg class="i" style="color:var(--indigo)"><use href="#i-spark"/></svg>Refine Tugas
+          <svg class="i" style="color:var(--indigo)"><use href="#i-spark"/></svg>Revisi Tugas
         </button>
       </div>
     </div>
@@ -444,16 +444,16 @@
   </div>
 </div>
 
-<!-- ================= MODAL 2: REFINE TASK ================= -->
+<!-- ================= MODAL 2: REVISI TUGAS ================= -->
 <div class="scrim" id="modal-refine" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mr-heading">
     <div class="card-head" style="margin-bottom:8px">
-      <h2 id="mr-heading">Refine &amp; Pertajam Tugas</h2>
+      <h2 id="mr-heading">Revisi Tugas</h2>
       <button class="icon-btn sm" type="button" data-close aria-label="Tutup"><svg class="i"><use href="#i-x"/></svg></button>
     </div>
 
     <form id="form-refine">
-      <label class="lbl" for="r-task-select">Pilih Tugas yang Akan Di-Refine</label>
+      <label class="lbl" for="r-task-select">Pilih Tugas yang Akan Direvisi</label>
       <select class="in" id="r-task-select" required></select>
 
       <label class="lbl" for="r-note">Catatan Revisi / Feedback Baru untuk Muse</label>
@@ -462,7 +462,7 @@
       <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;margin-bottom:6px">
         <label class="lbl" for="r-instructions" style="margin:0">Instruksi Utama Tugas (Dapat Diedit / Dipertajam)</label>
         <button class="btn btn-ai btn-sm" type="button" id="btn-refine-auto">
-          <svg class="i" style="width:15px;height:15px;color:var(--indigo)"><use href="#i-spark"/></svg>Auto-Refine Brief
+          <svg class="i" style="width:15px;height:15px;color:var(--indigo)"><use href="#i-spark"/></svg>Pertajam Struktur Brief
         </button>
       </div>
       <textarea class="in" id="r-instructions"></textarea>
@@ -481,7 +481,7 @@
       <div class="modal-foot">
         <button class="btn btn-ghost" type="button" data-close>Batal</button>
         <button class="btn btn-blue" type="submit" id="btn-submit-refine">
-          <svg class="i"><use href="#i-spark"/></svg>Simpan Refinement
+          <svg class="i"><use href="#i-spark"/></svg>Simpan Revisi Tugas
         </button>
       </div>
     </form>
