@@ -1,0 +1,13 @@
+{
+  "name": "dashdimsum",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vercel dev",
+    "build": "echo 'Static + Serverless Functions ready'"
+  },
+  "dependencies": {
+    "@vercel/functions": "^3.9.2"
+  }
+}
