@@ -770,23 +770,81 @@ function renderMediaLibrary() {
 
 // ---------------- Outputs, Kanban Raw & Team Directory ----------------
 
+let repFilter = 'all';
+
+function detectReportCategory(name, preview = '') {
+  const s = `${name} ${preview.slice(0, 200)}`.toLowerCase();
+  if (name.toUpperCase().startsWith('RENCANA_') || /akan datang|upcoming|jadwal|rencana/i.test(name)) return 'upcoming';
+  return 'done';
+}
+
+function detectReportAgent(name, preview = '') {
+  const s = `${name} ${preview.slice(0, 250)}`.toLowerCase();
+  if (s.includes('kalcer')) return 'ADMIN DJ KALCER';
+  if (s.includes('jingle')) return 'Bikin Jingle';
+  if (s.includes('indovoiceover') || s.includes('voiceover')) return 'Indovoiceover';
+  if (s.includes('printpose') || s.includes('print')) return 'Print & Pose';
+  return 'Tim Muse';
+}
+
+document.querySelectorAll('[data-rep]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    repFilter = btn.dataset.rep;
+    document.querySelectorAll('[data-rep]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    renderOutputsAndLogs();
+  });
+});
+
 function renderOutputsAndLogs() {
-  const combined = [
-    ...(STATE.results || []).map((x) => ({ ...x, badge: 'Result' })),
-    ...(STATE.reports || []).map((x) => ({ ...x, badge: 'Report' })),
-  ];
+  const allItems = [
+    ...(STATE.reports || []).map((x) => ({ ...x, folder: 'reports', cat: detectReportCategory(x.name, x.preview), muse: detectReportAgent(x.name, x.preview) })),
+    ...(STATE.results || []).map((x) => ({ ...x, folder: 'results', cat: 'done', muse: detectReportAgent(x.name, x.preview) })),
+  ].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
+  const combined = allItems.filter((item) => repFilter === 'all' || item.cat === repFilter);
+
   $('outputs-list').replaceChildren(
     ...(combined.length
       ? combined.map((item) => {
           const box = el('div', 'task-card');
-          box.append(
-            el('div', 'task-title', `[${item.badge}] ${item.name}`),
-            el('div', 'muted small', `${fmtSize(item.size)} · Diperbarui ${fmtDT(item.updatedAt)}`)
+          const top = el('div', null);
+          top.style.display = 'flex';
+          top.style.justifyContent = 'space-between';
+          top.style.alignItems = 'flex-start';
+          top.style.gap = '10px';
+
+          const left = el('div');
+          left.append(
+            el('div', 'task-title', item.name),
+            el('div', 'muted small', `${item.muse} · /data/workspace/${item.folder} · ${fmtSize(item.size)} · ${fmtDT(item.updatedAt)}`)
           );
-          if (item.preview) box.append(el('div', 'task-body', item.preview));
+          const chip = el(
+            'span',
+            `chip ${item.cat === 'upcoming' ? 'c-in-progress' : 'c-done'}`,
+            item.cat === 'upcoming' ? 'Akan Datang' : 'Sudah Dikerjakan'
+          );
+          top.append(left, chip);
+          box.append(top);
+
+          if (item.preview) {
+            const body = el('div', 'task-body', item.preview);
+            const isLong = item.preview.length > 360;
+            if (isLong) {
+              body.hidden = true;
+              const tog = el('button', 'text-link', 'Buka isi laporan lengkap');
+              tog.type = 'button';
+              tog.addEventListener('click', () => {
+                body.hidden = !body.hidden;
+                tog.textContent = body.hidden ? 'Buka isi laporan lengkap' : 'Tutup isi laporan';
+              });
+              box.append(tog, body);
+            } else {
+              box.append(body);
+            }
+          }
           return box;
         })
-      : [el('p', 'muted small', 'Belum ada file di /data/workspace/results atau /data/workspace/reports.')])
+      : [el('p', 'muted small', 'Belum ada laporan pada kategori ini di /data/workspace/reports atau /data/workspace/results.')])
   );
 
   $('kanban-raw').textContent = STATE.kanbanMd || 'KANBAN.md kosong.';

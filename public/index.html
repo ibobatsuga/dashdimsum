@@ -316,8 +316,13 @@
     <section id="sec-laporan" hidden>
       <div class="split-grid">
         <div class="card">
-          <div class="card-head">
-            <h2>File Hasil &amp; Laporan Muse (`/data/workspace`)</h2>
+          <div class="card-head" style="flex-wrap:wrap">
+            <h2>Laporan Muse (Sudah Dikerjakan &amp; Akan Datang)</h2>
+            <div class="seg-tabs" role="group" aria-label="Filter jenis laporan">
+              <button type="button" data-rep="all" aria-pressed="true">Semua</button>
+              <button type="button" data-rep="done" aria-pressed="false">Sudah Dikerjakan</button>
+              <button type="button" data-rep="upcoming" aria-pressed="false">Akan Datang</button>
+            </div>
           </div>
           <div id="outputs-list" style="display:flex;flex-direction:column;gap:12px"></div>
         </div>

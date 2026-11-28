@@ -349,9 +349,9 @@ def scan_outputs(sub):
         if os.path.isfile(fp):
             st = os.stat(fp)
             prev = ""
-            if fn.lower().endswith((".md", ".txt", ".json", ".csv", ".log")) and st.st_size <= 131072:
+            if fn.lower().endswith((".md", ".txt", ".json", ".csv", ".log")) and st.st_size <= 262144:
                 with open(fp, "r", encoding="utf-8", errors="replace") as fh:
-                    prev = fh.read(2500)
+                    prev = fh.read(16000)
             arr.append({
                 "name": fn,
                 "size": st.st_size,
