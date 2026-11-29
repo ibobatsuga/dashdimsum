@@ -50,7 +50,7 @@ const STATE = {
   activity: [],
   drive: null,
   vm: null,
-  selectedAgent: 'kalcer',
+  selectedAgent: 'admindj',
   acTab: 'all',
   currentView: 'overview',
 };
@@ -452,7 +452,7 @@ function renderOverviewChart() {
   const series = [
     ...STATE.agents.map((a) => ({
       key: a.id,
-      short: a.nama.replace('ADMIN ', ''),
+      short: a.nama,
       full: `${a.nama} (${STATUS_LABEL[a.campaign?.status || 'running']})`,
       val: (a.reportCount || 0) + ((a.campaign?.status || 'running') === 'running' ? 1 : 0),
       unit: 'aktivitas',
@@ -629,7 +629,7 @@ function renderActionCenter() {
 
   // Keep selectedAgent valid
   if (STATE.selectedAgent !== 'all' && !STATE.agents.some((a) => a.id === STATE.selectedAgent)) {
-    STATE.selectedAgent = STATE.agents[0]?.id || 'kalcer';
+    STATE.selectedAgent = STATE.agents[0]?.id || 'admindj';
   }
 
   const listEl = $('people-list');
@@ -1072,7 +1072,7 @@ function detectReportCategory(name) {
 
 function detectReportAgent(name, preview = '') {
   const s = `${name} ${preview.slice(0, 250)}`.toLowerCase();
-  if (s.includes('kalcer')) return 'ADMIN DJ KALCER';
+  if (s.includes('admindj') || s.includes('admin dj') || s.includes('admin_dj')) return 'Admin DJ';
   if (s.includes('jingle')) return 'Bikin Jingle';
   if (s.includes('indovoiceover') || s.includes('voiceover')) return 'Indovoiceover';
   if (s.includes('printpose') || s.includes('print')) return 'Print & Pose';

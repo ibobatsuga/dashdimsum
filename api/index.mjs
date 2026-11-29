@@ -13,15 +13,16 @@ const WORKSPACE_DIR = '/data/workspace';
 
 const MUSE_AGENTS = [
   {
-    id: 'kalcer',
+    id: 'admindj',
     code: 'MUSE-01',
-    fileKey: 'KALCER',
-    prefix: 'kalcer',
-    nama: 'ADMIN DJ KALCER',
+    fileKey: 'ADMINDJ',
+    legacyKeys: ['ADMINDJ', 'ADMIN_DJ'],
+    prefix: 'admindj',
+    nama: 'Admin DJ',
     jenis: 'Pekerja',
     divisi: 'Pekerja',
     peran: 'Pekerja · Campaign penawaran & outreach klien',
-    agentFile: 'admin-dj-kalcer.md',
+    agentFile: 'admin-dj.md',
     warna: '#4d7ce0',
   },
   {
@@ -478,7 +479,7 @@ function buildKanbanMarkdown(campaignsMap, mediaList, agentFiles = {}) {
     ...rows,
     '',
     '## PROTOKOL WAJIB TIAP JAM (MENIT :00 WIB)',
-    '- Setiap Muse wajib mengecek file `/data/workspace/campaigns/<KODE>.md` miliknya (`KALCER.md`, `JINGLE.md`, `INDOVOICEOVER.md`, `PRINTPOSE.md`).',
+    '- Setiap Pekerja wajib mengecek file `/data/workspace/campaigns/<KODE>.md` miliknya (`ADMINDJ.md`, `JINGLE.md`, `INDOVOICEOVER.md`, `PRINTPOSE.md`).',
     '- Bila status `PAUSED / HOLD` atau `STOPPED`, hentikan/tahan pengiriman keluar (Email/WA/IG) sampai CEO mengubah kembali ke `RUNNING`.',
     '- Bila CEO mengganti caption atau gambar campaign di Dashboard, langsung gunakan versi terbaru tersebut.',
     '- Laporan outreach yang sudah dikerjakan (`SELESAI_...`) & rencana ke depan (`RENCANA_...`) tetap dikirim ke `/data/workspace/reports/`.',
