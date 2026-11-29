@@ -793,10 +793,10 @@ function renderCampaignMediaBox(draft) {
     thumb.append(makePlaceholderLandscapeSvg());
   }
 
-  $('c-file-text').hidden = !info.hasMedia;
-  $('c-file-head').classList.toggle('no-file', !info.hasMedia);
-  $('c-img-name').textContent = info.fileName;
-  $('c-img-meta').textContent = info.metaText;
+  const nameEl = $('c-img-name');
+  nameEl.hidden = !info.hasMedia;
+  nameEl.textContent = info.fileName;
+  nameEl.title = info.fileName || '';
   $('btn-img-preview').disabled = !info.hasMedia;
   $('btn-img-delete').disabled = !info.hasMedia;
 }
