@@ -291,25 +291,23 @@
                     </div>
 
                     <div class="camp-media-info">
-                      <div class="camp-file-name" id="c-img-name" hidden></div>
-
-                      <input id="c-file" type="file" accept="image/*,video/*" hidden>
-                      <div class="camp-btn-stack">
-                        <button class="btn-upload-pill" type="button" id="btn-img-upload">
-                          <svg class="i" style="width:16px;height:16px"><use href="#i-upload"/></svg>
-                          <span>Ganti / Upload Image</span>
-                        </button>
-                        <div class="camp-sub-btns">
-                          <button class="btn-sub-pill" type="button" id="btn-img-preview" title="Lihat gambar / video">
-                            <svg class="i" style="width:15px;height:15px"><use href="#i-eye"/></svg>
-                            <span>Preview</span>
+                      <div class="camp-top-line">
+                        <div class="camp-file-name" id="c-img-name" hidden></div>
+                        <div class="camp-icon-actions">
+                          <button class="circle-white-btn" type="button" id="btn-img-preview" title="Lihat gambar / video" aria-label="Pratinjau gambar campaign">
+                            <svg class="i" style="width:16px;height:16px"><use href="#i-eye"/></svg>
                           </button>
-                          <button class="btn-sub-pill" type="button" id="btn-img-delete" title="Hapus gambar dari campaign">
-                            <svg class="i" style="width:15px;height:15px"><use href="#i-trash"/></svg>
-                            <span>Hapus</span>
+                          <button class="circle-white-btn" type="button" id="btn-img-delete" title="Hapus gambar dari campaign" aria-label="Hapus gambar campaign">
+                            <svg class="i" style="width:16px;height:16px"><use href="#i-trash"/></svg>
                           </button>
                         </div>
                       </div>
+
+                      <input id="c-file" type="file" accept="image/*,video/*" hidden>
+                      <button class="btn-upload-pill" type="button" id="btn-img-upload">
+                        <svg class="i" style="width:16px;height:16px"><use href="#i-upload"/></svg>
+                        <span>Ganti / Upload Image</span>
+                      </button>
                     </div>
                   </div>
 
