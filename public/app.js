@@ -17,16 +17,32 @@ const svgIcon = (name, style = '') => {
   return s;
 };
 
-const STAGE_LABEL = {
-  inbox: 'Inbox',
-  'in-progress': 'Dikerjakan',
-  done: 'Selesai',
-  cancelled: 'Dibatalkan',
+function makePlaceholderLandscapeSvg() {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 64 52');
+  s.setAttribute('class', 'camp-thumb-placeholder');
+  s.setAttribute('aria-hidden', 'true');
+  const sun = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  sun.setAttribute('cx', '44');
+  sun.setAttribute('cy', '15');
+  sun.setAttribute('r', '5.5');
+  sun.setAttribute('fill', 'currentColor');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M6 44 23 22l13 15 8-9 14 16H6z');
+  path.setAttribute('fill', 'currentColor');
+  s.append(sun, path);
+  return s;
+}
+
+const STATUS_LABEL = {
+  running: 'Running',
+  paused: 'Pause / Hold',
+  stopped: 'Stopped',
 };
 
 const STATE = {
   agents: [],
-  tasks: [],
+  campaigns: {},
   media: [],
   results: [],
   reports: [],
@@ -39,8 +55,8 @@ const STATE = {
   currentView: 'overview',
 };
 
-let pendingTaskFiles = [];
-let editingMediaIds = [];
+// Per-Muse unsaved draft state in Action Center
+const DRAFTS = {};
 
 // ---------------- Utilities ----------------
 
@@ -73,19 +89,6 @@ function fmtDT(iso) {
   }
 }
 
-function fmtDate(d) {
-  if (!d) return 'Tanpa batas';
-  try {
-    return new Date(d + 'T00:00:00').toLocaleDateString('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
-  } catch {
-    return d;
-  }
-}
-
 function fmtSize(n) {
   const b = Number(n || 0);
   if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GB';
@@ -108,14 +111,89 @@ function agentById(id) {
     return {
       id: 'all',
       code: 'ALL-4',
-      nama: 'Semua Muse (4 Agent)',
-      jenis: 'Tim Gabungan',
-      divisi: 'Seluruh Unit',
-      peran: 'ADMIN DJ KALCER · Bikin Jingle · Indovoiceover · Print & Pose',
-      warna: '#4d7ce0',
+      nama: 'Semua Muse (Gabungan)',
+      jenis: '4 Perusahaan',
+      divisi: 'Seluruh 4 Unit',
+      peran: 'Kontrol serentak campaign seluruh 4 Muse',
+      warna: '#2d3748',
     };
   }
-  return STATE.agents.find((a) => a.id === id) || STATE.agents[0] || { id, code: 'MUSE', nama: id, jenis: 'Muse', divisi: 'Operasi', peran: '', warna: '#4d7ce0' };
+  return (
+    STATE.agents.find((a) => a.id === id) ||
+    STATE.agents[0] || {
+      id,
+      code: 'MUSE-01',
+      nama: id,
+      jenis: 'Muse',
+      divisi: 'Campaign',
+      peran: '',
+      warna: '#3b6fd4',
+    }
+  );
+}
+
+function getSavedCampaignFor(agentId) {
+  if (agentId === 'all') {
+    const list = STATE.agents.map((a) => a.campaign || { status: 'running', caption: '', mediaId: null, channels: ['WhatsApp', 'Email', 'Instagram'] });
+    const allRunning = list.length > 0 && list.every((c) => c.status === 'running');
+    const allStopped = list.length > 0 && list.every((c) => c.status === 'stopped');
+    const firstCap = list[0]?.caption || '';
+    const sameCap = list.length > 0 && list.every((c) => (c.caption || '') === firstCap);
+    const firstMed = list[0]?.mediaId || null;
+    const sameMed = list.length > 0 && list.every((c) => (c.mediaId || null) === firstMed);
+    return {
+      agentId: 'all',
+      code: 'ALL-4',
+      status: allRunning ? 'running' : allStopped ? 'stopped' : 'paused',
+      caption: sameCap ? firstCap : '',
+      mediaId: sameMed ? firstMed : null,
+      channels: ['WhatsApp', 'Email', 'Instagram'],
+      updatedAt: list.map((c) => c.updatedAt).filter(Boolean).sort().pop() || null,
+    };
+  }
+  const ag = STATE.agents.find((a) => a.id === agentId);
+  return (
+    ag?.campaign || {
+      agentId,
+      code: ag?.code || 'MUSE-01',
+      status: 'running',
+      caption: '',
+      mediaId: null,
+      channels: ['WhatsApp', 'Email', 'Instagram'],
+      updatedAt: null,
+    }
+  );
+}
+
+function getDraftFor(agentId) {
+  if (!DRAFTS[agentId]) {
+    const saved = getSavedCampaignFor(agentId);
+    DRAFTS[agentId] = {
+      caption: saved.caption || '',
+      mediaId: saved.mediaId || null,
+      channels: Array.isArray(saved.channels) && saved.channels.length ? [...saved.channels] : ['WhatsApp', 'Email', 'Instagram'],
+      pendingFile: null,
+      pendingPreviewUrl: null,
+      pendingDims: null,
+      dirty: false,
+    };
+  }
+  return DRAFTS[agentId];
+}
+
+function resetDraftFor(agentId) {
+  if (DRAFTS[agentId]?.pendingPreviewUrl) {
+    URL.revokeObjectURL(DRAFTS[agentId].pendingPreviewUrl);
+  }
+  delete DRAFTS[agentId];
+}
+
+function syncCleanDraftsFromState() {
+  Object.keys(DRAFTS).forEach((id) => {
+    if (!DRAFTS[id].dirty) {
+      resetDraftFor(id);
+    }
+  });
 }
 
 async function api(path, opts = {}) {
@@ -136,6 +214,49 @@ async function api(path, opts = {}) {
   return data;
 }
 
+function probeMediaDimensions(file) {
+  return new Promise((resolve) => {
+    const done = (val) => {
+      clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = setTimeout(() => done({ width: null, height: null }), 1500);
+    const url = URL.createObjectURL(file);
+
+    if ((file.type || '').startsWith('image/')) {
+      const img = new Image();
+      img.onload = () => {
+        const w = img.naturalWidth || null;
+        const h = img.naturalHeight || null;
+        URL.revokeObjectURL(url);
+        done({ width: w, height: h });
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        done({ width: null, height: null });
+      };
+      img.src = url;
+    } else if ((file.type || '').startsWith('video/')) {
+      const vid = document.createElement('video');
+      vid.preload = 'metadata';
+      vid.onloadedmetadata = () => {
+        const w = vid.videoWidth || null;
+        const h = vid.videoHeight || null;
+        URL.revokeObjectURL(url);
+        done({ width: w, height: h });
+      };
+      vid.onerror = () => {
+        URL.revokeObjectURL(url);
+        done({ width: null, height: null });
+      };
+      vid.src = url;
+    } else {
+      URL.revokeObjectURL(url);
+      done({ width: null, height: null });
+    }
+  });
+}
+
 // ---------------- Theme ----------------
 
 function applyTheme(theme) {
@@ -146,7 +267,7 @@ function applyTheme(theme) {
 }
 $('btn-theme-dark').addEventListener('click', () => applyTheme('dark'));
 $('btn-theme-light').addEventListener('click', () => applyTheme('light'));
-applyTheme(localStorage.getItem('dcc_theme') || 'light');
+applyTheme(localStorage.getItem('dcc_theme') || 'dark');
 
 // ---------------- Auth ----------------
 
@@ -176,7 +297,7 @@ $('form-login').addEventListener('submit', async (e) => {
     $('login-password').value = '';
     setMsg($('login-msg'), '');
     showApp();
-    await refreshState();
+    await refreshState(true);
   } catch (err) {
     setMsg($('login-msg'), err.message, 'err');
   } finally {
@@ -193,9 +314,8 @@ $('btn-logout').addEventListener('click', async () => {
 
 const VIEW_TITLES = {
   overview: 'Command Overview',
-  tugas: 'Manajemen Tugas & Kanban',
-  media: 'Media Klien & Google Drive VPS-DIMSUM',
-  laporan: 'Hasil Kerja & Laporan Muse',
+  media: 'Pustaka Media & Google Drive VPS-DIMSUM',
+  laporan: 'Hasil Outreach & Laporan Muse',
   tim: 'Direktori 4 Muse (vps-dimsum)',
 };
 
@@ -225,6 +345,7 @@ async function refreshState(silent = false) {
   try {
     const data = await api('/api/state');
     Object.assign(STATE, data);
+    syncCleanDraftsFromState();
     populateSelects();
     renderAll();
     if (!silent) toast('Tersinkron dengan vps-dimsum');
@@ -245,71 +366,77 @@ function populateSelects() {
   );
   $('f-agent').value = keepFilter;
 
-  const keepTaskAg = $('t-agent').value;
-  $('t-agent').replaceChildren(
-    new Option('Semua 4 Muse (Broadcast Serentak)', 'all'),
-    ...STATE.agents.map((a) => new Option(`${a.nama} — ${a.jenis}`, a.id))
-  );
-  if (keepTaskAg) $('t-agent').value = keepTaskAg;
-
+  const keepUploadTarget = $('u-agent').value;
   $('u-agent').replaceChildren(
-    new Option('Semua Muse (Akses Bersama)', 'all'),
-    ...STATE.agents.map((a) => new Option(`${a.nama} — ${a.jenis}`, a.id))
+    ...STATE.agents.map((a) => new Option(`Pasang ke ${a.nama} (#${a.code})`, a.id)),
+    new Option('Pasang ke Semua 4 Muse Serentak (#ALL-4)', 'all'),
+    new Option('Simpan ke Pustaka Google Drive Saja', 'library_only')
   );
-
-  const activeTasks = STATE.tasks.filter((t) => t.stage !== 'cancelled');
-  $('r-task-select').replaceChildren(
-    ...(activeTasks.length
-      ? activeTasks.map((t) => new Option(`#${t.code} [${agentById(t.agentId).nama}] ${t.title} (${STAGE_LABEL[t.stage]})`, t.id))
-      : [new Option('Belum ada tugas untuk direvisi', '')])
-  );
+  if (keepUploadTarget) $('u-agent').value = keepUploadTarget;
+  else if (STATE.selectedAgent) $('u-agent').value = STATE.selectedAgent;
 }
 
-function getFilteredTasks() {
+function getFilteredAgents() {
   const fa = $('f-agent').value;
-  const fs = $('f-stage').value;
-  const fp = $('f-prio').value;
+  const fs = $('f-status').value;
+  const fc = $('f-channel').value;
   const fm = $('f-media').value;
   const fq = $('f-q').value.trim().toLowerCase();
 
-  const activeFilters = [fa, fs, fp, fm, fq].filter(Boolean).length;
+  const activeFilters = [fa, fs, fc, fm, fq].filter(Boolean).length;
   $('f-count').textContent = String(activeFilters);
 
-  return STATE.tasks.filter((t) => {
-    if (t.stage === 'cancelled') return false;
-    if (fa && t.agentId !== fa) return false;
-    if (fs && t.stage !== fs) return false;
-    if (fp && t.priority !== fp) return false;
-    const hasMed = (t.mediaIds || []).length > 0;
-    if (fm === 'with' && !hasMed) return false;
-    if (fm === 'without' && hasMed) return false;
+  return STATE.agents.filter((a) => {
+    const c = a.campaign || { status: 'running', caption: '', mediaId: null, channels: [] };
+    if (STATE.acTab === 'running' && c.status !== 'running') return false;
+    if (STATE.acTab === 'paused' && c.status === 'running') return false;
+    if (fa && a.id !== fa) return false;
+    if (fs && c.status !== fs) return false;
+    if (fc && !(c.channels || []).includes(fc)) return false;
+    if (fm === 'with' && !c.mediaId) return false;
+    if (fm === 'without' && c.mediaId) return false;
     if (fq) {
-      const hay = `${t.code} ${t.title} ${t.instructions || ''} ${t.leadName || ''} ${t.leadContact || ''}`.toLowerCase();
+      const hay = `${a.nama} ${a.code} ${a.divisi} ${a.peran} ${c.caption || ''} ${c.media?.fileName || ''}`.toLowerCase();
       if (!hay.includes(fq.replace(/^#/, ''))) return false;
     }
     return true;
   });
 }
 
-['f-agent', 'f-stage', 'f-prio', 'f-media'].forEach((id) =>
+['f-agent', 'f-status', 'f-channel', 'f-media'].forEach((id) =>
   $(id).addEventListener('change', () => {
-    if (id === 'f-agent' && $('f-agent').value) STATE.selectedAgent = $('f-agent').value;
+    if (id === 'f-agent' && $('f-agent').value) {
+      STATE.selectedAgent = $('f-agent').value;
+    }
     renderOverview();
   })
 );
 $('f-q').addEventListener('input', () => renderOverview());
 
+document.querySelectorAll('[data-ac]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    STATE.acTab = btn.dataset.ac;
+    document.querySelectorAll('[data-ac]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+    renderActionCenter();
+  });
+});
+
+$('btn-select-all-muse').addEventListener('click', () => {
+  STATE.selectedAgent = 'all';
+  renderActionCenter();
+  $('c-caption').focus();
+});
+
 function renderAll() {
   const drvOk = Boolean(STATE.drive?.configured && !STATE.drive?.lastError);
   $('drive-dot').classList.toggle('ok', drvOk);
   renderOverview();
-  renderKanban();
   renderMediaLibrary();
   renderOutputsAndLogs();
   renderTeamDirectory();
 }
 
-// ---------------- Overview Rendering (Axentra Signature UI) ----------------
+// ---------------- Overview Rendering ----------------
 
 function renderOverview() {
   renderOverviewChart();
@@ -318,19 +445,23 @@ function renderOverview() {
 }
 
 function renderOverviewChart() {
-  const validTasks = STATE.tasks.filter((t) => t.stage !== 'cancelled');
+  const runningN = STATE.agents.filter((a) => (a.campaign?.status || 'running') === 'running').length;
+  const holdN = STATE.agents.filter((a) => a.campaign?.status === 'paused' || a.campaign?.status === 'stopped').length;
+  const reportsN = (STATE.reports || []).length;
+
   const series = [
     ...STATE.agents.map((a) => ({
       key: a.id,
       short: a.nama.replace('ADMIN ', ''),
-      full: a.nama,
-      val: validTasks.filter((t) => t.agentId === a.id).length,
+      full: `${a.nama} (${STATUS_LABEL[a.campaign?.status || 'running']})`,
+      val: (a.reportCount || 0) + ((a.campaign?.status || 'running') === 'running' ? 1 : 0),
+      unit: 'aktivitas',
       isAgent: true,
     })),
-    { key: '_inbox', short: 'Inbox', full: 'Antrean Inbox', val: validTasks.filter((t) => t.stage === 'inbox').length, isAgent: false },
-    { key: '_prog', short: 'Jalan', full: 'Sedang Dikerjakan', val: validTasks.filter((t) => t.stage === 'in-progress').length, isAgent: false },
-    { key: '_done', short: 'Selesai', full: 'Tugas Selesai', val: validTasks.filter((t) => t.stage === 'done').length, isAgent: false },
-    { key: '_media', short: 'Media', full: 'File Media Drive', val: STATE.media.length, isAgent: false },
+    { key: '_running', short: 'Running', full: 'Campaign Jalan', val: runningN, unit: 'muse', isAgent: false },
+    { key: '_hold', short: 'Hold/Stop', full: 'Campaign Dijeda/Stop', val: holdN, unit: 'muse', isAgent: false },
+    { key: '_reports', short: 'Laporan', full: 'Laporan Outreach', val: reportsN, unit: 'laporan', isAgent: false },
+    { key: '_media', short: 'Media', full: 'Media Drive VPS-DIMSUM', val: STATE.media.length, unit: 'file', isAgent: false },
   ];
 
   const maxVal = Math.max(4, ...series.map((s) => s.val));
@@ -356,8 +487,8 @@ function renderOverviewChart() {
         renderOverview();
       } else if (item.key === '_media') {
         switchView('media');
-      } else {
-        switchView('tugas');
+      } else if (item.key === '_reports') {
+        switchView('laporan');
       }
     });
     col.addEventListener('mouseenter', () => showChartBubble(col, item));
@@ -383,22 +514,22 @@ function showChartBubble(col, item) {
   const bar = col.querySelector('.bar');
   if (!bar) return;
   const bub = el('div', 'bubble');
-  const unit = item.key === '_media' ? 'file' : 'tugas';
-  bub.append(el('span', null, item.full), el('b', null, `${item.val} ${unit}`));
+  bub.append(el('span', null, item.full), el('b', null, `${item.val} ${item.unit || ''}`));
   bub.style.left = `${col.offsetLeft + col.offsetWidth / 2}px`;
   bub.style.top = `${Math.max(36, bar.offsetTop - 8)}px`;
   plot.append(bub);
 }
 
 function renderProductivityStems() {
-  const valid = STATE.tasks.filter((t) => t.stage !== 'cancelled');
-  const inboxN = valid.filter((t) => t.stage === 'inbox').length;
-  const progN = valid.filter((t) => t.stage === 'in-progress').length;
-  const doneN = valid.filter((t) => t.stage === 'done').length;
+  const totalMuse = Math.max(4, STATE.agents.length);
+  const runningN = STATE.agents.filter((a) => (a.campaign?.status || 'running') === 'running').length;
+  const pausedN = STATE.agents.filter((a) => a.campaign?.status === 'paused').length;
+  const stoppedN = STATE.agents.filter((a) => a.campaign?.status === 'stopped').length;
   const mediaN = STATE.media.length;
+  const reportsN = (STATE.reports || []).length;
 
-  $('stat-total').textContent = String(valid.length);
-  $('stat-done-pill').textContent = `${doneN} selesai`;
+  $('stat-running').textContent = `${runningN}/${totalMuse}`;
+  $('stat-reports-pill').textContent = `${reportsN} laporan`;
 
   const availDisk = STATE.vm?.disk ? fmtSize(STATE.vm.disk.availBytes) : '16 GB';
   const drvText = STATE.drive?.configured
@@ -406,12 +537,11 @@ function renderProductivityStems() {
     : `Drive belum di-link (${STATE.drive?.pendingSyncCount || 0} antre sync)`;
   $('stat-vm-sub').textContent = `VM vps-dimsum aktif · Sisa /data ${availDisk} · ${drvText}`;
 
-  const denom = Math.max(1, valid.length + mediaN);
   const stems = [
-    { label: 'Inbox', n: inboxN, pct: Math.round((inboxN / Math.max(1, valid.length)) * 100), color: 'var(--blue)', bg: 'var(--blue-soft)' },
-    { label: 'Jalan', n: progN, pct: Math.round((progN / Math.max(1, valid.length)) * 100), color: 'var(--pink-bar)', bg: 'var(--pink-soft)' },
-    { label: 'Selesai', n: doneN, pct: Math.round((doneN / Math.max(1, valid.length)) * 100), color: 'var(--orange-bar)', bg: 'var(--orange-soft)' },
-    { label: 'Media', n: mediaN, pct: Math.min(100, Math.round((mediaN / denom) * 100)), color: 'var(--purple-bar)', bg: 'var(--purple-soft)' },
+    { label: 'Running', n: runningN, pct: Math.round((runningN / totalMuse) * 100), color: 'var(--blue)', bg: 'var(--blue-soft)' },
+    { label: 'Hold', n: pausedN, pct: Math.round((pausedN / totalMuse) * 100), color: 'var(--orange-bar)', bg: 'var(--orange-soft)' },
+    { label: 'Stop', n: stoppedN, pct: Math.round((stoppedN / totalMuse) * 100), color: 'var(--pink-bar)', bg: 'var(--pink-soft)' },
+    { label: 'Media', n: mediaN, pct: Math.min(100, mediaN * 25), color: 'var(--purple-bar)', bg: 'var(--purple-soft)' },
   ];
 
   $('stems-grid').replaceChildren(
@@ -438,326 +568,504 @@ function renderProductivityStems() {
   );
 }
 
+// ---------------- Action Center & Campaign Control ----------------
+
+function countAgentReports(fileKey) {
+  const mine = (STATE.reports || []).filter((r) => r.name.toUpperCase().includes(fileKey));
+  const done = mine.filter((r) => detectReportCategory(r.name, r.preview) === 'done').length;
+  return { done, total: mine.length };
+}
+
+async function quickSetCampaignStatus(targetId, nextStatus, triggerBtn = null) {
+  if (triggerBtn) triggerBtn.disabled = true;
+  try {
+    await api(`/api/campaigns/${encodeURIComponent(targetId)}`, {
+      method: 'PATCH',
+      json: { status: nextStatus },
+    });
+    const labelName = targetId === 'all' ? 'Semua 4 Muse' : agentById(targetId).nama;
+    await refreshState(true);
+    toast(
+      nextStatus === 'running'
+        ? `Campaign ${labelName} dijalankan (Running)`
+        : nextStatus === 'paused'
+          ? `Campaign ${labelName} ditahan sementara (Pause / Hold)`
+          : `Campaign ${labelName} dihentikan (Stopped)`
+    );
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
+}
+
 function renderActionCenter() {
-  const filtered = getFilteredTasks();
+  const visibleAgents = getFilteredAgents();
+  const allSaved = getSavedCampaignFor('all');
+  const totalDoneRep = (STATE.reports || []).filter((r) => detectReportCategory(r.name, r.preview) === 'done').length;
+  const totalRep = (STATE.reports || []).length;
 
   const rows = [
-    ...STATE.agents,
+    ...visibleAgents.map((a) => {
+      const rep = countAgentReports(a.fileKey);
+      return {
+        id: a.id,
+        nama: a.nama,
+        peran: a.peran,
+        warna: a.warna,
+        status: a.campaign?.status || 'running',
+        ratio: `${rep.done}/${rep.total}`,
+      };
+    }),
     {
       id: 'all',
-      code: 'ALL-4',
       nama: 'Semua Muse (Gabungan)',
-      jenis: '4 Agent',
-      divisi: 'Seluruh Unit',
-      peran: 'Pantau seluruh tugas lintas Muse',
-      warna: '#1e1e1e',
+      peran: 'Pantau & kontrol seluruh campaign lintas 4 Muse',
+      warna: '#2d3748',
+      status: allSaved.status,
+      ratio: `${totalDoneRep}/${totalRep}`,
     },
   ];
 
-  $('people-list').replaceChildren(
-    ...rows.map((a) => {
-      const mine = a.id === 'all' ? filtered : filtered.filter((t) => t.agentId === a.id);
-      const activeCount = mine.filter((t) => t.stage === 'inbox' || t.stage === 'in-progress').length;
-      const btn = el('button', 'person-row' + (STATE.selectedAgent === a.id ? ' on' : ''));
-      btn.type = 'button';
+  // Keep selectedAgent valid
+  if (STATE.selectedAgent !== 'all' && !STATE.agents.some((a) => a.id === STATE.selectedAgent)) {
+    STATE.selectedAgent = STATE.agents[0]?.id || 'kalcer';
+  }
 
-      const ava = el('div', 'ava', initials(a.nama));
-      ava.style.background = a.warna || '#4d7ce0';
+  const listEl = $('people-list');
+  listEl.replaceChildren(
+    ...rows.map((r) => {
+      const isSelected = STATE.selectedAgent === r.id;
+      const isRunning = r.status === 'running';
+      const row = el('div', 'person-row' + (isSelected ? ' on' : ''));
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(isSelected));
+      row.tabIndex = 0;
 
-      const info = el('div', null);
-      info.append(el('div', 'person-name', a.nama), el('div', 'muted small', a.peran || a.jenis));
+      const ava = el('div', 'ava', initials(r.nama));
+      ava.style.background = r.warna;
 
-      const roleBadge = el('span', 'role-pill', a.id === 'kalcer' ? 'Koordinator' : a.id === 'all' ? 'Gabungan' : 'Pekerja');
-      const num = el('span', 'person-num', `${activeCount}/${mine.length}`);
-      num.title = `${activeCount} aktif dari ${mine.length} tugas`;
+      const textWrap = el('div', 'person-text');
+      textWrap.append(el('div', 'person-name', r.nama), el('div', 'person-sub muted', r.peran));
 
-      btn.append(ava, info, roleBadge, num);
-      btn.addEventListener('click', () => {
-        STATE.selectedAgent = a.id;
-        renderOverview();
+      const toggleBtn = el('button', 'camp-toggle-btn');
+      toggleBtn.type = 'button';
+      toggleBtn.title = isRunning ? `Pause / Hold campaign ${r.nama}` : `Start campaign ${r.nama}`;
+      toggleBtn.append(svgIcon(isRunning ? 'pause' : 'play'));
+      const stack = el('span', 'ct-stack');
+      stack.append(el('span', 'ct-top', isRunning ? 'Pause' : 'Start'), el('span', 'ct-sub', 'Campaign'));
+      toggleBtn.append(stack);
+
+      toggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        STATE.selectedAgent = r.id;
+        quickSetCampaignStatus(r.id, isRunning ? 'paused' : 'running', toggleBtn);
       });
-      return btn;
+
+      const num = el('span', 'person-num', r.ratio);
+      num.title = 'Laporan Selesai / Total Laporan';
+
+      row.append(ava, textWrap, toggleBtn, num);
+
+      const selectThis = () => {
+        STATE.selectedAgent = r.id;
+        renderOverview();
+      };
+      row.addEventListener('click', selectThis);
+      row.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectThis();
+        }
+      });
+      return row;
     })
   );
 
-  // Right Blue Detail Panel
-  const sel = agentById(STATE.selectedAgent);
-  $('p-ava').textContent = initials(sel.nama);
-  $('p-name').textContent = sel.nama;
-  $('p-role').textContent = sel.peran || sel.jenis;
-  $('p-divisi').textContent = sel.divisi || sel.jenis;
-  $('p-code').textContent = `#${sel.code || 'MUSE'}`;
-  $('p-assign-btn').onclick = () => openTaskModal({ agentId: sel.id });
-
-  let list = sel.id === 'all' ? filtered : filtered.filter((t) => t.agentId === sel.id);
-  if (STATE.acTab === 'active') list = list.filter((t) => t.stage === 'inbox' || t.stage === 'in-progress');
-  if (STATE.acTab === 'done') list = list.filter((t) => t.stage === 'done');
-
-  $('panel-list').replaceChildren(
-    ...(list.length
-      ? list.map((t) => renderTaskCard(t, { showAgent: sel.id === 'all' }))
-      : [
-          el(
-            'div',
-            'panel-empty',
-            `Belum ada tugas pada tab ini untuk ${sel.nama}. Klik "+ Beri Tugas" di kanan atas panel biru untuk mengirim perintah atau materi foto/video klien.`
-          ),
-        ])
-  );
+  renderCampaignDetailPanel();
 }
 
-document.querySelectorAll('[data-ac]').forEach((btn) => {
+function renderCampaignDetailPanel() {
+  const selId = STATE.selectedAgent;
+  const meta = agentById(selId);
+  const saved = getSavedCampaignFor(selId);
+  const draft = getDraftFor(selId);
+
+  $('p-ava').textContent = initials(meta.nama);
+  $('p-ava').style.background = meta.warna || 'rgba(255,255,255,0.22)';
+  $('p-name').textContent = meta.nama;
+  $('p-role').textContent = meta.peran;
+  $('p-divisi').textContent = meta.divisi;
+  $('p-code').textContent = `#${meta.code}`;
+
+  // Status Pills (Running / Pause / Stop)
+  document.querySelectorAll('[data-set-status]').forEach((btn) => {
+    const active = btn.dataset.setStatus === (saved.status || 'running');
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+
+  // Caption textarea & counter
+  const capEl = $('c-caption');
+  if (document.activeElement !== capEl || capEl.value !== draft.caption) {
+    capEl.value = draft.caption;
+  }
+  updateCaptionCounter();
+
+  // Image Campaign Box
+  renderCampaignMediaBox(draft);
+
+  // Channels & Footer info
+  document.querySelectorAll('[data-chan]').forEach((btn) => {
+    const on = (draft.channels || []).includes(btn.dataset.chan);
+    btn.setAttribute('aria-pressed', String(on));
+  });
+
+  $('c-dirty-indicator').hidden = !draft.dirty;
+  $('c-saved-at').textContent = saved.updatedAt
+    ? `Terakhir diperbarui CEO: ${fmtDT(saved.updatedAt)}`
+    : `Status: ${STATUS_LABEL[saved.status || 'running']} · Sinkron tiap jam`;
+}
+
+function updateCaptionCounter() {
+  const len = ($('c-caption').value || '').length;
+  $('c-char-count').textContent = `${len.toLocaleString('id-ID')} / 2.200`;
+}
+
+function resolveDraftMediaDisplay(draft) {
+  if (draft.pendingFile) {
+    const dims =
+      draft.pendingDims?.width && draft.pendingDims?.height
+        ? `${draft.pendingDims.width} × ${draft.pendingDims.height} · `
+        : '';
+    return {
+      hasMedia: true,
+      isPending: true,
+      fileName: draft.pendingFile.name,
+      metaText: `${dims}${fmtSize(draft.pendingFile.size)} (siap di-save ke Drive)`,
+      previewUrl: draft.pendingPreviewUrl,
+      isVideo: (draft.pendingFile.type || '').startsWith('video/'),
+      driveUrl: GDRIVE_FOLDER_URL,
+    };
+  }
+  if (draft.mediaId) {
+    const m = STATE.media.find((x) => x.id === draft.mediaId);
+    if (m) {
+      const dims = m.width && m.height ? `${m.width} × ${m.height} · ` : '';
+      return {
+        hasMedia: true,
+        isPending: false,
+        fileName: m.fileName,
+        metaText: `${dims}${fmtSize(m.size)}`,
+        previewUrl: m.previewUrl || `/api/media/raw?id=${encodeURIComponent(m.id)}`,
+        rawUrl: `/api/media/raw?id=${encodeURIComponent(m.id)}`,
+        isVideo: (m.mimeType || '').startsWith('video/'),
+        driveUrl: m.driveViewUrl || GDRIVE_FOLDER_URL,
+      };
+    }
+  }
+  return {
+    hasMedia: false,
+    isPending: false,
+    fileName: 'Belum ada gambar baru',
+    metaText: 'Menggunakan visual aktif Muse · Klik upload untuk ganti',
+    previewUrl: null,
+    isVideo: false,
+    driveUrl: GDRIVE_FOLDER_URL,
+  };
+}
+
+function renderCampaignMediaBox(draft) {
+  const info = resolveDraftMediaDisplay(draft);
+  const thumb = $('c-thumb-box');
+  thumb.replaceChildren();
+
+  if (info.hasMedia && info.previewUrl) {
+    if (info.isVideo) {
+      const v = document.createElement('video');
+      v.src = info.rawUrl || info.previewUrl;
+      v.muted = true;
+      v.playsInline = true;
+      thumb.append(v);
+    } else {
+      const img = document.createElement('img');
+      img.src = info.previewUrl;
+      img.alt = info.fileName;
+      img.onerror = () => {
+        if (info.rawUrl && img.src !== location.origin + info.rawUrl) {
+          img.src = info.rawUrl;
+        } else {
+          thumb.replaceChildren(makePlaceholderLandscapeSvg());
+        }
+      };
+      thumb.append(img);
+    }
+  } else {
+    thumb.append(makePlaceholderLandscapeSvg());
+  }
+
+  $('c-img-name').textContent = info.fileName;
+  $('c-img-meta').textContent = info.metaText;
+  $('btn-img-preview').disabled = !info.hasMedia;
+  $('btn-img-delete').disabled = !info.hasMedia;
+}
+
+// Event Listeners inside Campaign Panel
+$('btn-focus-edit').addEventListener('click', () => {
+  const cap = $('c-caption');
+  cap.focus();
+  cap.setSelectionRange(cap.value.length, cap.value.length);
+});
+
+document.querySelectorAll('[data-set-status]').forEach((btn) => {
   btn.addEventListener('click', () => {
-    STATE.acTab = btn.dataset.ac;
-    document.querySelectorAll('[data-ac]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-    renderActionCenter();
+    quickSetCampaignStatus(STATE.selectedAgent, btn.dataset.setStatus, btn);
   });
 });
 
-// ---------------- Reusable Task Card ----------------
+$('c-caption').addEventListener('input', () => {
+  const draft = getDraftFor(STATE.selectedAgent);
+  draft.caption = $('c-caption').value;
+  draft.dirty = true;
+  $('c-dirty-indicator').hidden = false;
+  updateCaptionCounter();
+});
 
-function makeMetaPill(iconName, label, value) {
-  const p = el('div', 'meta-pill');
-  const mi = el('span', 'mi');
-  mi.append(svgIcon(iconName));
-  const txt = el('div');
-  txt.append(el('div', 'mk', label), el('div', 'mv', value));
-  p.append(mi, txt);
-  return p;
-}
-
-function renderTaskCard(task, { showAgent = true } = {}) {
-  const card = el('article', 'task-card');
-  const top = el('div', 'task-top');
-
-  const ico = el('div', `task-ico bg-${task.stage}`);
-  const icName = task.stage === 'done' ? 'check' : task.stage === 'in-progress' ? 'send' : 'clock';
-  ico.append(svgIcon(icName, 'width:18px;height:18px'));
-
-  const mid = el('div');
-  mid.append(el('div', 'task-title', `#${task.code} · ${task.title}`));
-  const agLabel = showAgent ? `${agentById(task.agentId).nama} · ` : '';
-  const leadLabel = task.leadName ? `Klien: ${task.leadName}${task.leadChannel ? ` (${task.leadChannel})` : ''} · ` : '';
-  const snippet = (task.instructions || '').split('\n').find((l) => l.trim()) || 'Tanpa catatan tambahan';
-  mid.append(el('div', 'task-sub', agLabel + leadLabel + snippet.slice(0, 110)));
-
-  const badge = el('span', `chip c-${task.stage}`, STAGE_LABEL[task.stage] || task.stage);
-  top.append(ico, mid, badge);
-  card.append(top);
-
-  // Expandable full instruction
-  const body = el('div', 'task-body', task.instructions || '(Tanpa instruksi tambahan)');
-  body.hidden = true;
-  const toggleBtn = el('button', 'text-link', 'Lihat detail instruksi');
-  toggleBtn.type = 'button';
-  toggleBtn.addEventListener('click', () => {
-    body.hidden = !body.hidden;
-    toggleBtn.textContent = body.hidden ? 'Lihat detail instruksi' : 'Sembunyikan instruksi';
+document.querySelectorAll('[data-chan]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const draft = getDraftFor(STATE.selectedAgent);
+    const ch = btn.dataset.chan;
+    const set = new Set(draft.channels || []);
+    if (set.has(ch) && set.size > 1) set.delete(ch);
+    else set.add(ch);
+    draft.channels = [...set];
+    draft.dirty = true;
+    renderCampaignDetailPanel();
   });
-  card.append(toggleBtn, body);
+});
 
-  // Attached Media Strip (Google Drive VPS-DIMSUM)
-  const attachedMedia = (task.mediaIds || []).map((id) => STATE.media.find((m) => m.id === id)).filter(Boolean);
-  if (attachedMedia.length > 0) {
-    const strip = el('div', 'media-strip');
-    attachedMedia.forEach((m) => {
-      const href = m.driveViewUrl || m.previewUrl || GDRIVE_FOLDER_URL;
-      const a = el('a', 'media-chip');
-      a.href = href;
-      a.target = '_blank';
-      a.rel = 'noopener';
-      a.append(
-        svgIcon('clip', 'width:14px;height:14px;color:var(--blue)'),
-        el('span', null, `${m.fileName} (${m.driveStatus === 'synced' ? 'Drive VPS-DIMSUM' : 'Tersimpan di VM'})`),
-        svgIcon('ext', 'width:13px;height:13px')
-      );
-      strip.append(a);
-    });
-    card.append(strip);
-  }
+$('btn-img-upload').addEventListener('click', () => $('c-file').click());
 
-  // Latest refinement notice
-  if (task.refinements && task.refinements.length > 0) {
-    const lastRev = task.refinements[task.refinements.length - 1];
-    card.append(
-      el('div', 'refine-box', `Revisi v${lastRev.version} (${fmtDT(lastRev.at)}): ${lastRev.note}`)
-    );
-  }
+$('c-file').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
 
-  // Agent completion note
-  if (task.agentNote) {
-    card.append(el('div', 'result-box', `Laporan Muse:\n${task.agentNote}`));
-  }
+  const draft = getDraftFor(STATE.selectedAgent);
+  if (draft.pendingPreviewUrl) URL.revokeObjectURL(draft.pendingPreviewUrl);
 
-  // Axentra Meta Pills
-  const meta = el('div', 'task-meta');
-  meta.append(makeMetaPill('cal', 'Deadline', fmtDate(task.deadline)));
-  meta.append(makeMetaPill('flag', 'Prioritas', (task.priority || 'normal').toUpperCase()));
-  meta.append(makeMetaPill('users', 'Calon Klien / Leads', task.leadName ? `${task.leadName}${task.leadContact ? ` · ${task.leadContact}` : ''}` : 'Umum / Internal'));
-  meta.append(makeMetaPill('folder', 'Google Drive', attachedMedia.length ? `${attachedMedia.length} file di VPS-DIMSUM` : 'Tanpa media'));
-  card.append(meta);
+  const dims = await probeMediaDimensions(file);
+  draft.pendingFile = file;
+  draft.pendingPreviewUrl = URL.createObjectURL(file);
+  draft.pendingDims = dims;
+  draft.dirty = true;
+  renderCampaignDetailPanel();
+  toast(`File "${file.name}" dipilih — klik Save Campaign untuk menerapkan`);
+});
 
-  // Action Buttons: Refine, Replace/Edit, Quick Stage Move, Copy Trigger Prompt, Cancel
-  const actions = el('div', 'task-actions');
+function openActiveMediaPreview() {
+  const draft = getDraftFor(STATE.selectedAgent);
+  const info = resolveDraftMediaDisplay(draft);
+  if (!info.hasMedia) return;
 
-  const btnRefine = el('button', 'btn btn-ai btn-sm');
-  btnRefine.type = 'button';
-  btnRefine.append(svgIcon('spark', 'width:14px;height:14px;color:var(--indigo)'), document.createTextNode('Revisi Tugas'));
-  btnRefine.addEventListener('click', () => openRefineModal(task.id));
+  $('mp-heading').textContent = info.fileName;
+  $('mp-meta').textContent = info.metaText;
+  $('mp-drive-link').href = info.driveUrl || GDRIVE_FOLDER_URL;
 
-  const btnEdit = el('button', 'btn btn-sm');
-  btnEdit.type = 'button';
-  btnEdit.append(svgIcon('edit', 'width:14px;height:14px'), document.createTextNode('Ganti Tugas'));
-  btnEdit.addEventListener('click', () => openTaskModal({ editTask: task }));
-
-  const btnPrompt = el('button', 'btn btn-ghost btn-sm');
-  btnPrompt.type = 'button';
-  btnPrompt.append(svgIcon('copy', 'width:14px;height:14px'), document.createTextNode('Salin Perintah Chat'));
-  btnPrompt.addEventListener('click', () => {
-    const ag = agentById(task.agentId);
-    const pText = `Cek dan kerjakan Tugas #${task.code} (${task.title}) untuk ${ag.nama} di \`/data/workspace/tasks/${task.stage}/${task.fileName}\` pada vps-dimsum.${
-      attachedMedia.length ? ` Ambil materi gambar/video klien dari link Google Drive VPS-DIMSUM (${GDRIVE_FOLDER_URL}) yang tercantum di dalam file tugas tersebut.` : ''
-    }`;
-    navigator.clipboard.writeText(pText);
-    toast(`Perintah pemicu untuk ${ag.nama} disalin ke clipboard`);
-  });
-
-  actions.append(btnRefine, btnEdit, btnPrompt);
-
-  if (task.stage !== 'done') {
-    const btnDone = el('button', 'btn btn-ghost btn-sm', 'Tandai Selesai');
-    btnDone.type = 'button';
-    btnDone.addEventListener('click', async () => {
-      await api(`/api/tasks/${task.id}`, { method: 'PATCH', json: { stage: 'done' } });
-      await refreshState(true);
-      toast(`Tugas #${task.code} ditandai selesai`);
-    });
-    actions.append(btnDone);
+  const stage = $('mp-stage');
+  stage.replaceChildren();
+  if (info.isVideo) {
+    const v = document.createElement('video');
+    v.src = info.rawUrl || info.previewUrl;
+    v.controls = true;
+    v.autoplay = true;
+    stage.append(v);
   } else {
-    const btnReopen = el('button', 'btn btn-ghost btn-sm', 'Kembalikan ke Inbox');
-    btnReopen.type = 'button';
-    btnReopen.addEventListener('click', async () => {
-      await api(`/api/tasks/${task.id}`, { method: 'PATCH', json: { stage: 'inbox' } });
-      await refreshState(true);
-      toast(`Tugas #${task.code} dikembalikan ke Inbox`);
-    });
-    actions.append(btnReopen);
+    const img = document.createElement('img');
+    img.src = info.previewUrl;
+    img.alt = info.fileName;
+    if (info.rawUrl) {
+      img.onerror = () => {
+        img.onerror = null;
+        img.src = info.rawUrl;
+      };
+    }
+    stage.append(img);
   }
+  openModal('modal-preview');
+}
 
-  const btnCancel = el('button', 'btn btn-danger btn-sm', 'Batalkan');
-  btnCancel.type = 'button';
-  btnCancel.addEventListener('click', async () => {
-    if (!confirm(`Batalkan Tugas #${task.code} "${task.title}"?`)) return;
-    await api(`/api/tasks/${task.id}`, { method: 'DELETE' });
+$('btn-img-preview').addEventListener('click', openActiveMediaPreview);
+$('c-thumb-box').addEventListener('click', () => {
+  const draft = getDraftFor(STATE.selectedAgent);
+  if (resolveDraftMediaDisplay(draft).hasMedia) openActiveMediaPreview();
+  else $('c-file').click();
+});
+
+$('btn-img-delete').addEventListener('click', () => {
+  const draft = getDraftFor(STATE.selectedAgent);
+  if (draft.pendingPreviewUrl) URL.revokeObjectURL(draft.pendingPreviewUrl);
+  draft.pendingFile = null;
+  draft.pendingPreviewUrl = null;
+  draft.pendingDims = null;
+  draft.mediaId = null;
+  draft.dirty = true;
+  renderCampaignDetailPanel();
+  toast('Gambar dihapus dari draft — klik Save Campaign untuk menyimpan');
+});
+
+$('btn-camp-discard').addEventListener('click', () => {
+  resetDraftFor(STATE.selectedAgent);
+  renderCampaignDetailPanel();
+  toast('Edit dibatalkan — kembali ke konten campaign yang tersimpan');
+});
+
+$('btn-camp-save').addEventListener('click', async () => {
+  const targetId = STATE.selectedAgent;
+  const draft = getDraftFor(targetId);
+  const saveBtn = $('btn-camp-save');
+  const discardBtn = $('btn-camp-discard');
+  const saveLbl = $('btn-camp-save-lbl');
+
+  saveBtn.disabled = true;
+  discardBtn.disabled = true;
+  saveLbl.textContent = 'Menyimpan...';
+
+  try {
+    let finalMediaId = draft.mediaId;
+
+    if (draft.pendingFile) {
+      $('c-upload-wrap').hidden = false;
+      $('c-upload-fill').style.width = '8%';
+      $('c-upload-txt').textContent = `Mengunggah "${draft.pendingFile.name}" ke Google Drive VPS-DIMSUM...`;
+
+      const med = await uploadSingleFile(
+        draft.pendingFile,
+        {
+          agentId: targetId,
+          width: draft.pendingDims?.width || null,
+          height: draft.pendingDims?.height || null,
+        },
+        (p) => {
+          $('c-upload-fill').style.width = `${Math.max(8, Math.round(p * 100))}%`;
+        }
+      );
+      finalMediaId = med.id;
+    }
+
+    $('c-upload-txt').textContent = 'Menyinkronkan campaign ke vps-dimsum...';
+    await api(`/api/campaigns/${encodeURIComponent(targetId)}`, {
+      method: 'PATCH',
+      json: {
+        caption: draft.caption,
+        mediaId: finalMediaId,
+        channels: draft.channels,
+      },
+    });
+
+    resetDraftFor(targetId);
     await refreshState(true);
-    toast(`Tugas #${task.code} dibatalkan`);
-  });
-  actions.append(btnCancel);
+    const labelName = targetId === 'all' ? 'Semua 4 Muse' : agentById(targetId).nama;
+    toast(`Campaign ${labelName} berhasil disimpan & disinkronkan!`);
+  } catch (err) {
+    toast('Gagal menyimpan campaign: ' + err.message);
+  } finally {
+    $('c-upload-wrap').hidden = true;
+    saveBtn.disabled = false;
+    discardBtn.disabled = false;
+    saveLbl.textContent = 'Save Campaign';
+  }
+});
 
-  card.append(actions);
-  return card;
-}
-
-// ---------------- Kanban Board View ----------------
-
-function renderKanban() {
-  const inbox = STATE.tasks.filter((t) => t.stage === 'inbox');
-  const prog = STATE.tasks.filter((t) => t.stage === 'in-progress');
-  const done = STATE.tasks.filter((t) => t.stage === 'done');
-
-  $('k-count-inbox').textContent = String(inbox.length);
-  $('k-count-prog').textContent = String(prog.length);
-  $('k-count-done').textContent = String(done.length);
-
-  $('k-list-inbox').replaceChildren(...(inbox.length ? inbox.map((t) => renderTaskCard(t)) : [el('p', 'muted small', 'Belum ada tugas di Inbox.')]));
-  $('k-list-prog').replaceChildren(...(prog.length ? prog.map((t) => renderTaskCard(t)) : [el('p', 'muted small', 'Tidak ada tugas yang sedang diklaim.')]));
-  $('k-list-done').replaceChildren(...(done.length ? done.map((t) => renderTaskCard(t)) : [el('p', 'muted small', 'Belum ada arsip selesai.')]));
-}
-
-// ---------------- Media & Google Drive Library ----------------
+// ---------------- Media Library (Google Drive VPS-DIMSUM) ----------------
 
 function renderMediaLibrary() {
   const d = STATE.drive || {};
   $('drive-banner-desc').textContent = d.configured
-    ? `Terhubung ke Google Drive folder VPS-DIMSUM (${d.mode}). Semua upload baru otomatis tersimpan di Drive & siap diambil oleh ke-4 Muse.`
-    : `Mode saat ini: Staging VM (/data/workspace/media). Klik "Koneksi Drive" untuk mengaktifkan push otomatis ke folder Google Drive VPS-DIMSUM (${d.pendingSyncCount || 0} file menunggu sync).`;
+    ? `Terhubung aktif (${d.mode}) ke folder Google Drive VPS-DIMSUM (${d.folderId}). Setiap upload baru otomatis tersimpan di Google Drive & /data/workspace/media.`
+    : `Mode staging VM aktif (${d.pendingSyncCount || 0} file menunggu sync). Klik "Koneksi Drive" bila ingin menautkan ulang Google Drive.`;
 
   const grid = $('media-grid');
   if (!STATE.media.length) {
-    grid.replaceChildren(
-      el(
-        'div',
-        'card muted',
-        'Belum ada gambar atau video yang diunggah. Klik "Upload Gambar / Video Klien" atau lampirkan langsung saat membuat perintah tugas baru.'
-      )
+    const empty = el('div', 'card');
+    empty.append(
+      el('h3', null, 'Belum ada gambar / video campaign yang diunggah'),
+      el('p', 'muted small', 'Unggah gambar dari panel Edit Campaign di Overview atau klik tombol "Upload Media Baru" di atas.')
     );
+    grid.replaceChildren(empty);
     return;
   }
 
   grid.replaceChildren(
     ...STATE.media.map((m) => {
-      const card = el('div', 'media-card');
+      const card = el('article', 'media-card');
       const prev = el('div', 'media-preview');
-      const isVideo = (m.mimeType || '').startsWith('video/');
-      const isImage = (m.mimeType || '').startsWith('image/');
 
-      if (isVideo) {
-        const vid = document.createElement('video');
-        vid.controls = true;
-        vid.preload = 'metadata';
-        vid.src = `/api/media/raw?id=${encodeURIComponent(m.id)}`;
-        prev.append(vid);
-      } else if (isImage) {
+      if ((m.mimeType || '').startsWith('image/')) {
         const img = document.createElement('img');
-        img.loading = 'lazy';
-        img.alt = m.fileName;
         img.src = m.previewUrl;
+        img.alt = m.fileName;
+        img.loading = 'lazy';
         img.onerror = () => {
+          img.onerror = null;
           img.src = `/api/media/raw?id=${encodeURIComponent(m.id)}`;
         };
         prev.append(img);
+      } else if ((m.mimeType || '').startsWith('video/')) {
+        const vid = document.createElement('video');
+        vid.src = `/api/media/raw?id=${encodeURIComponent(m.id)}`;
+        vid.controls = true;
+        vid.preload = 'metadata';
+        prev.append(vid);
       } else {
-        prev.append(svgIcon('doc', 'width:42px;height:42px;color:var(--blue)'));
+        prev.append(svgIcon('clip', 'width:40px;height:40px;color:var(--blue)'));
       }
 
       const body = el('div', 'media-body');
-      const topRow = el('div', null);
-      topRow.style.display = 'flex';
-      topRow.style.justifyContent = 'space-between';
-      topRow.style.gap = '8px';
-      topRow.append(
-        el('div', 'task-title', m.fileName),
-        el('span', `chip ${m.driveStatus === 'synced' ? 'c-done' : 'c-inbox'}`, m.driveStatus === 'synced' ? 'Di Drive' : 'Di VM')
+      const syncChip = el(
+        'span',
+        `chip ${m.driveStatus === 'synced' ? 'c-done' : 'c-paused'}`,
+        m.driveStatus === 'synced' ? 'Tersimpan di Google Drive' : 'Tersimpan di VM'
       );
+      syncChip.style.alignSelf = 'flex-start';
 
-      const metaTxt = el(
-        'div',
-        'muted small',
-        `${fmtSize(m.size)} · ${fmtDT(m.createdAt)}${m.leadName ? ` · Klien: ${m.leadName}` : ''}`
+      const usedBy = STATE.agents.filter((a) => a.campaign?.mediaId === m.id).map((a) => a.nama);
+      const dims = m.width && m.height ? `${m.width} × ${m.height} · ` : '';
+
+      body.append(
+        syncChip,
+        el('div', 'task-title', m.fileName),
+        el('div', 'muted small', `${dims}${fmtSize(m.size)} · ${fmtDT(m.createdAt)}`),
+        el('div', 'small', usedBy.length ? `Aktif dipakai oleh: ${usedBy.join(', ')}` : 'Tersedia di pustaka Drive VPS-DIMSUM')
       );
-      body.append(topRow, metaTxt);
-      if (m.captionNote) body.append(el('div', 'small', m.captionNote));
-      if (m.driveError) body.append(el('div', 'small', `Catatan Drive: ${m.driveError}`));
 
       const acts = el('div', 'task-actions');
       acts.style.marginTop = 'auto';
 
-      const targetUrl = m.driveViewUrl || GDRIVE_FOLDER_URL;
-      const openA = el('a', 'btn btn-sm btn-ghost', 'Buka Drive');
-      openA.href = targetUrl;
+      const openA = el('a', 'btn btn-sm btn-ghost', 'Buka di Drive');
+      openA.href = m.driveViewUrl || GDRIVE_FOLDER_URL;
       openA.target = '_blank';
       openA.rel = 'noopener';
 
-      const useBtn = el('button', 'btn btn-sm btn-blue', '+ Tugaskan ke Muse');
+      const targetAg = STATE.selectedAgent === 'all' ? 'Semua Muse' : agentById(STATE.selectedAgent).nama;
+      const useBtn = el('button', 'btn btn-sm btn-blue', `Pakai di ${targetAg}`);
       useBtn.type = 'button';
-      useBtn.addEventListener('click', () => {
-        openTaskModal({
-          agentId: (m.assignedAgents && m.assignedAgents[0]) || STATE.selectedAgent,
-          preattachedMediaIds: [m.id],
-          prefillLeadName: m.leadName,
-          prefillLeadContact: m.leadContact,
-          prefillLeadChannel: m.leadChannel,
-        });
+      useBtn.addEventListener('click', async () => {
+        useBtn.disabled = true;
+        try {
+          await api(`/api/campaigns/${encodeURIComponent(STATE.selectedAgent)}`, {
+            method: 'PATCH',
+            json: { mediaId: m.id },
+          });
+          resetDraftFor(STATE.selectedAgent);
+          await refreshState(true);
+          switchView('overview');
+          toast(`"${m.fileName}" dipasang sebagai Image Campaign ${targetAg}`);
+        } catch (err) {
+          toast(err.message);
+        } finally {
+          useBtn.disabled = false;
+        }
       });
 
       acts.append(openA, useBtn);
@@ -768,12 +1076,11 @@ function renderMediaLibrary() {
   );
 }
 
-// ---------------- Outputs, Kanban Raw & Team Directory ----------------
+// ---------------- Reports, Kanban & Team Directory ----------------
 
 let repFilter = 'all';
 
-function detectReportCategory(name, preview = '') {
-  const s = `${name} ${preview.slice(0, 200)}`.toLowerCase();
+function detectReportCategory(name) {
   if (name.toUpperCase().startsWith('RENCANA_') || /akan datang|upcoming|jadwal|rencana/i.test(name)) return 'upcoming';
   return 'done';
 }
@@ -797,8 +1104,18 @@ document.querySelectorAll('[data-rep]').forEach((btn) => {
 
 function renderOutputsAndLogs() {
   const allItems = [
-    ...(STATE.reports || []).map((x) => ({ ...x, folder: 'reports', cat: detectReportCategory(x.name, x.preview), muse: detectReportAgent(x.name, x.preview) })),
-    ...(STATE.results || []).map((x) => ({ ...x, folder: 'results', cat: 'done', muse: detectReportAgent(x.name, x.preview) })),
+    ...(STATE.reports || []).map((x) => ({
+      ...x,
+      folder: 'reports',
+      cat: detectReportCategory(x.name),
+      muse: detectReportAgent(x.name, x.preview),
+    })),
+    ...(STATE.results || []).map((x) => ({
+      ...x,
+      folder: 'results',
+      cat: 'done',
+      muse: detectReportAgent(x.name, x.preview),
+    })),
   ].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 
   const combined = allItems.filter((item) => repFilter === 'all' || item.cat === repFilter);
@@ -807,7 +1124,7 @@ function renderOutputsAndLogs() {
     ...(combined.length
       ? combined.map((item) => {
           const box = el('div', 'task-card');
-          const top = el('div', null);
+          const top = el('div');
           top.style.display = 'flex';
           top.style.justifyContent = 'space-between';
           top.style.alignItems = 'flex-start';
@@ -844,7 +1161,7 @@ function renderOutputsAndLogs() {
           }
           return box;
         })
-      : [el('p', 'muted small', 'Belum ada laporan pada kategori ini di /data/workspace/reports atau /data/workspace/results.')])
+      : [el('p', 'muted small', 'Belum ada laporan pada kategori ini di /data/workspace/reports.')])
   );
 
   $('kanban-raw').textContent = STATE.kanbanMd || 'KANBAN.md kosong.';
@@ -856,46 +1173,67 @@ function renderOutputsAndLogs() {
           row.append(el('span', null, ac.text), el('span', 'muted small', fmtDT(ac.at)));
           return row;
         })
-      : [el('p', 'muted small', 'Belum ada riwayat aktivitas.')])
+      : [el('p', 'muted small', 'Belum ada riwayat perubahan campaign.')])
   );
+}
+
+function makeMetaPill(iconName, k, v) {
+  const p = el('div', 'meta-pill');
+  const mi = el('span', 'mi');
+  mi.append(svgIcon(iconName));
+  const txt = el('div');
+  txt.append(el('div', 'mk', k), el('div', 'mv', v));
+  p.append(mi, txt);
+  return p;
 }
 
 function renderTeamDirectory() {
   $('muse-grid').replaceChildren(
     ...STATE.agents.map((a) => {
-      const mine = STATE.tasks.filter((t) => t.agentId === a.id && t.stage !== 'cancelled');
+      const c = a.campaign || { status: 'running', channels: ['WhatsApp', 'Email', 'Instagram'] };
+      const st = c.status || 'running';
+      const rep = countAgentReports(a.fileKey);
       const card = el('div', 'card');
+
       const head = el('div', 'panel-who');
+      head.style.justifyContent = 'space-between';
+      const left = el('div', 'panel-who');
       const ava = el('div', 'ava', initials(a.nama));
       ava.style.background = a.warna;
       const tWrap = el('div');
-      tWrap.append(el('h2', null, a.nama), el('div', 'muted small', `${a.code} · ${a.jenis}`));
-      head.append(ava, tWrap);
+      tWrap.append(el('h2', null, a.nama), el('div', 'muted small', `#${a.code} · ${a.divisi}`));
+      left.append(ava, tWrap);
+
+      const chipCls = st === 'running' ? 'c-running' : st === 'paused' ? 'c-paused' : 'c-stopped';
+      head.append(left, el('span', `chip ${chipCls}`, STATUS_LABEL[st]));
 
       const pRole = el('p', 'muted', a.peran);
       pRole.style.margin = '12px 0';
 
       const stats = el('div', 'task-meta');
       stats.append(
-        makeMetaPill('clock', 'Inbox', String(mine.filter((t) => t.stage === 'inbox').length)),
-        makeMetaPill('send', 'Jalan', String(mine.filter((t) => t.stage === 'in-progress').length)),
-        makeMetaPill('check', 'Selesai', String(mine.filter((t) => t.stage === 'done').length))
+        makeMetaPill('send', 'Channel', (c.channels || ['WA', 'Email', 'IG']).join(', ')),
+        makeMetaPill('doc', 'Laporan', `${rep.done} selesai · ${rep.total - rep.done} rencana`),
+        makeMetaPill('clock', 'Check-in VM', a.lastSeenAt ? fmtDT(a.lastSeenAt) : 'Aktif tiap jam')
       );
 
       const acts = el('div', 'task-actions');
-      const bNew = el('button', 'btn btn-blue btn-sm', '+ Beri Tugas');
-      bNew.type = 'button';
-      bNew.addEventListener('click', () => openTaskModal({ agentId: a.id }));
-
-      const bSyncPrompt = el('button', 'btn btn-ghost btn-sm', 'Salin Prompt Akses Drive');
-      bSyncPrompt.type = 'button';
-      bSyncPrompt.addEventListener('click', () => {
-        const prompt = `Peranmu di vps-dimsum adalah **${a.nama}** (${a.jenis}). Semua perintah baru dari Dimsum Command Center masuk ke \`/data/workspace/tasks/inbox/\` dengan awalan \`${a.prefix}-\`. Gambar & video yang harus dikirimkan ke calon klien/leads tersimpan di Google Drive folder **VPS-DIMSUM** (${GDRIVE_FOLDER_URL}) dan juga disalin di \`/data/workspace/media/\`. Setiap mengambil tugas: pindahkan dulu dengan \`mv\` dari \`inbox\` ke \`in-progress\`, ambil media klien sesuai link di dalam file tugas, konfirmasi sebelum kirim keluar ke klien, lalu pindahkan ke \`done\` saat tuntas.`;
-        navigator.clipboard.writeText(prompt);
-        toast(`Prompt sinkronisasi Drive untuk ${a.nama} disalin`);
+      const bOpen = el('button', 'btn btn-blue btn-sm', 'Atur Campaign');
+      bOpen.type = 'button';
+      bOpen.addEventListener('click', () => {
+        STATE.selectedAgent = a.id;
+        switchView('overview');
       });
 
-      acts.append(bNew, bSyncPrompt);
+      const bCopy = el('button', 'btn btn-ghost btn-sm', 'Salin Protokol Muse');
+      bCopy.type = 'button';
+      bCopy.addEventListener('click', () => {
+        const prompt = `Setiap jam (menit :00 WIB) dan sebelum mengirim campaign Sales/Marketing (Email/WhatsApp/Instagram), baca file \`/data/workspace/campaigns/${a.fileKey}.md\` di VM \`vps-dimsum\`. Jika status **PAUSED / HOLD** atau **STOPPED**, tahan pengiriman keluar sampai kembali **RUNNING**. Jika ada pembaruan Caption atau Image Campaign di Google Drive VPS-DIMSUM (${GDRIVE_FOLDER_URL}), gunakan versi terbaru tersebut. Tetap kirim laporan \`SELESAI_${a.fileKey}_...\` dan \`RENCANA_${a.fileKey}_...\` ke \`/data/workspace/reports/\`.`;
+        navigator.clipboard.writeText(prompt);
+        toast(`Protokol sinkronisasi ${a.nama} disalin`);
+      });
+
+      acts.append(bOpen, bCopy);
       card.append(head, pRole, stats, acts);
       return card;
     })
@@ -916,14 +1254,13 @@ function fileToBase64(file) {
   });
 }
 
-async function uploadSingleFile(file, meta, onProgress) {
+async function uploadSingleFile(file, meta = {}, onProgress) {
   const init = await api('/api/media/init', {
     method: 'POST',
     json: {
       fileName: file.name,
       mimeType: file.type || 'application/octet-stream',
       size: file.size,
-      subfolderName: meta.subfolderName || '',
     },
   });
 
@@ -933,7 +1270,7 @@ async function uploadSingleFile(file, meta, onProgress) {
   let driveError = null;
   let alreadyStagedOnVm = false;
 
-  // Strategy 1: Direct Browser -> Google Drive Resumable Upload (Unlimited size, bypasses Vercel 4.5MB limit!)
+  // Strategy 1: Direct Browser -> Google Drive Resumable Upload
   if (init.strategy === 'gdrive_resumable' && init.uploadUrl) {
     try {
       const uploaded = await new Promise((resolve, reject) => {
@@ -950,7 +1287,7 @@ async function uploadSingleFile(file, meta, onProgress) {
             reject(new Error(`Google Drive HTTP ${xhr.status}`));
           }
         };
-        xhr.onerror = () => reject(new Error('Koneksi langsung ke Google Drive gagal (CORS/jaringan)'));
+        xhr.onerror = () => reject(new Error('Koneksi langsung ke Google Drive gagal'));
         xhr.send(file);
       });
       driveFileId = uploaded.id;
@@ -961,7 +1298,7 @@ async function uploadSingleFile(file, meta, onProgress) {
     }
   }
 
-  // Strategy 2: Direct Browser -> Google Apps Script Web App (CORS text/plain, bypasses Vercel 4.5MB limit up to ~36MB!)
+  // Strategy 2: Direct Browser -> Google Apps Script Web App (CORS text/plain)
   if (init.strategy === 'apps_script_direct' && init.appsScriptUrl) {
     try {
       if (onProgress) onProgress(0.2);
@@ -974,7 +1311,6 @@ async function uploadSingleFile(file, meta, onProgress) {
           action: 'upload',
           secret: init.bridgeSecret,
           folderId: init.folderId,
-          subfolderName: init.subfolderName || '',
           fileName: file.name,
           mimeType: file.type || 'application/octet-stream',
           base64Data: b64,
@@ -991,9 +1327,9 @@ async function uploadSingleFile(file, meta, onProgress) {
     }
   }
 
-  // Strategy 3 (or fallback if Drive errored / not yet linked): Multi-Chunk Streaming into vps-dimsum (/data/workspace/media)
+  // Strategy 3: Multi-Chunk Streaming into vps-dimsum (/data/workspace/media)
   if (!driveFileId) {
-    const CHUNK_SIZE = 3 * 1024 * 1024; // 3 MB per chunk (well below Vercel 4.5 MB limit)
+    const CHUNK_SIZE = 3 * 1024 * 1024;
     const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
     for (let idx = 0; idx < totalChunks; idx++) {
       const slice = file.slice(idx * CHUNK_SIZE, Math.min(file.size, (idx + 1) * CHUNK_SIZE));
@@ -1023,15 +1359,13 @@ async function uploadSingleFile(file, meta, onProgress) {
       fileName: file.name,
       mimeType: file.type || 'application/octet-stream',
       size: file.size,
+      width: meta.width || null,
+      height: meta.height || null,
       driveFileId,
       driveViewUrl,
       driveDownloadUrl,
       driveError,
       alreadyStagedOnVm,
-      leadName: meta.leadName || '',
-      leadContact: meta.leadContact || '',
-      leadChannel: meta.leadChannel || '',
-      captionNote: meta.captionNote || '',
       agentId: meta.agentId || 'all',
     },
   });
@@ -1048,6 +1382,7 @@ function closeModals() {
   document.querySelectorAll('.scrim').forEach((s) => {
     s.hidden = true;
   });
+  $('mp-stage').replaceChildren();
 }
 document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeModals));
 document.querySelectorAll('.scrim').forEach((s) =>
@@ -1059,358 +1394,59 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeModals();
 });
 
-// 1. Create / Replace Task Modal
-function openTaskModal({
-  agentId = 'kalcer',
-  editTask = null,
-  preattachedMediaIds = [],
-  prefillLeadName = '',
-  prefillLeadContact = '',
-  prefillLeadChannel = '',
-} = {}) {
-  $('form-task').reset();
-  pendingTaskFiles = [];
-  renderPendingTaskFiles();
-  setMsg($('task-msg'), '');
-  $('task-upload-bar').hidden = true;
-
-  if (editTask) {
-    $('mt-heading').textContent = `Ganti / Perbarui Tugas #${editTask.code}`;
-    $('btn-save-task-lbl').textContent = 'Simpan Perubahan Tugas';
-    $('t-edit-id').value = editTask.id;
-    // Remove 'all' option when editing a single existing task
-    $('t-agent').replaceChildren(...STATE.agents.map((a) => new Option(`${a.nama} — ${a.jenis}`, a.id)));
-    $('t-agent').value = editTask.agentId;
-    $('wrap-broadcast-mode').hidden = true;
-    $('wrap-stage').hidden = false;
-    $('t-stage').value = editTask.stage === 'cancelled' ? 'inbox' : editTask.stage;
-    $('t-prio').value = editTask.priority || 'normal';
-    $('t-deadline').value = editTask.deadline || '';
-    $('t-title').value = editTask.title || '';
-    $('t-instructions').value = editTask.instructions || '';
-    $('t-lead-name').value = editTask.leadName || '';
-    $('t-lead-contact').value = editTask.leadContact || '';
-    $('t-lead-channel').value = editTask.leadChannel || '';
-    editingMediaIds = [...(editTask.mediaIds || [])];
-  } else {
-    $('mt-heading').textContent = 'Beri Perintah Baru untuk Muse';
-    $('btn-save-task-lbl').textContent = 'Kirim Perintah';
-    $('t-edit-id').value = '';
-    populateSelects();
-    $('t-agent').value = agentId || 'kalcer';
-    $('wrap-broadcast-mode').hidden = $('t-agent').value !== 'all';
-    $('wrap-stage').hidden = true;
-    $('t-lead-name').value = prefillLeadName;
-    $('t-lead-contact').value = prefillLeadContact;
-    $('t-lead-channel').value = prefillLeadChannel;
-    editingMediaIds = [...preattachedMediaIds];
-  }
-
-  renderExistingMediaPicker();
-  openModal('modal-task');
-}
-
-$('t-agent').addEventListener('change', () => {
-  $('wrap-broadcast-mode').hidden = $('t-agent').value !== 'all' || Boolean($('t-edit-id').value);
-});
-
-$('btn-new-task').addEventListener('click', () => openTaskModal({ agentId: STATE.selectedAgent }));
-$('rail-new-task').addEventListener('click', () => openTaskModal({ agentId: STATE.selectedAgent }));
-$('btn-broadcast-all').addEventListener('click', () => openTaskModal({ agentId: 'all' }));
-
-function renderExistingMediaPicker() {
-  const wrap = $('existing-media-picker');
-  const list = $('existing-media-list');
-  if (!editingMediaIds.length) {
-    wrap.hidden = true;
-    return;
-  }
-  wrap.hidden = false;
-  list.replaceChildren(
-    ...editingMediaIds.map((id, idx) => {
-      const m = STATE.media.find((x) => x.id === id);
-      const row = el('div', 'file-row');
-      row.append(el('span', null, m ? `${m.fileName} (${fmtSize(m.size)})` : id));
-      const rm = el('button', 'btn btn-danger btn-sm', 'Lepas');
-      rm.type = 'button';
-      rm.addEventListener('click', () => {
-        editingMediaIds.splice(idx, 1);
-        renderExistingMediaPicker();
-      });
-      row.append(rm);
-      return row;
-    })
-  );
-}
-
-const taskDrop = $('task-drop');
-taskDrop.addEventListener('click', () => $('t-files').click());
-['dragenter', 'dragover'].forEach((ev) =>
-  taskDrop.addEventListener(ev, (e) => {
-    e.preventDefault();
-    taskDrop.classList.add('over');
-  })
-);
-['dragleave', 'drop'].forEach((ev) =>
-  taskDrop.addEventListener(ev, (e) => {
-    e.preventDefault();
-    taskDrop.classList.remove('over');
-  })
-);
-taskDrop.addEventListener('drop', (e) => {
-  pendingTaskFiles.push(...e.dataTransfer.files);
-  renderPendingTaskFiles();
-});
-$('t-files').addEventListener('change', (e) => {
-  pendingTaskFiles.push(...e.target.files);
-  e.target.value = '';
-  renderPendingTaskFiles();
-});
-
-function renderPendingTaskFiles() {
-  $('task-file-queue').replaceChildren(
-    ...pendingTaskFiles.map((f, i) => {
-      const r = el('div', 'file-row');
-      r.append(el('span', null, `${f.name} · ${fmtSize(f.size)}`));
-      const rm = el('button', 'btn btn-danger btn-sm', 'Hapus');
-      rm.type = 'button';
-      rm.addEventListener('click', () => {
-        pendingTaskFiles.splice(i, 1);
-        renderPendingTaskFiles();
-      });
-      r.append(rm);
-      return r;
-    })
-  );
-}
-
-$('btn-smart-structure').addEventListener('click', async () => {
-  const btn = $('btn-smart-structure');
-  btn.disabled = true;
-  try {
-    const mediaNames = [
-      ...editingMediaIds.map((id) => STATE.media.find((m) => m.id === id)?.fileName).filter(Boolean),
-      ...pendingTaskFiles.map((f) => f.name),
-    ];
-    const res = await api('/api/refine-preview', {
-      method: 'POST',
-      json: {
-        agentId: $('t-agent').value,
-        title: $('t-title').value,
-        instructions: $('t-instructions').value,
-        leadName: $('t-lead-name').value,
-        leadContact: $('t-lead-contact').value,
-        leadChannel: $('t-lead-channel').value,
-        deadline: $('t-deadline').value,
-        mediaNames,
-      },
-    });
-    $('t-instructions').value = res.refined;
-    toast('Struktur brief dipertajam');
-  } catch (err) {
-    toast(err.message);
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-$('form-task').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = $('btn-save-task');
-  const msg = $('task-msg');
-  btn.disabled = true;
-
-  try {
-    const uploadedIds = [];
-    if (pendingTaskFiles.length > 0) {
-      $('task-upload-bar').hidden = false;
-      for (let i = 0; i < pendingTaskFiles.length; i++) {
-        const f = pendingTaskFiles[i];
-        setMsg(msg, `Mengunggah (${i + 1}/${pendingTaskFiles.length}) ${f.name}...`);
-        const med = await uploadSingleFile(
-          f,
-          {
-            leadName: $('t-lead-name').value,
-            leadContact: $('t-lead-contact').value,
-            leadChannel: $('t-lead-channel').value,
-            captionNote: $('t-title').value,
-            agentId: $('t-agent').value,
-          },
-          (p) => {
-            const overall = ((i + p) / pendingTaskFiles.length) * 100;
-            $('task-upload-fill').style.width = `${Math.round(overall)}%`;
-          }
-        );
-        uploadedIds.push(med.id);
-      }
-    }
-
-    const editId = $('t-edit-id').value;
-    const payload = {
-      agentId: $('t-agent').value,
-      broadcastMode: $('t-broadcast-mode').value,
-      priority: $('t-prio').value,
-      deadline: $('t-deadline').value || null,
-      title: $('t-title').value.trim(),
-      instructions: $('t-instructions').value.trim(),
-      leadName: $('t-lead-name').value.trim(),
-      leadContact: $('t-lead-contact').value.trim(),
-      leadChannel: $('t-lead-channel').value,
-      mediaIds: [...editingMediaIds, ...uploadedIds],
-    };
-
-    setMsg(msg, 'Menyimpan ke vps-dimsum...');
-    if (editId) {
-      payload.stage = $('t-stage').value;
-      await api(`/api/tasks/${editId}`, { method: 'PATCH', json: payload });
-      toast('Tugas berhasil diganti & diperbarui di vps-dimsum');
-    } else {
-      await api('/api/tasks', { method: 'POST', json: payload });
-      toast(payload.agentId === 'all' ? 'Perintah dikirim ke semua 4 Muse!' : 'Perintah baru terkirim ke Inbox vps-dimsum!');
-    }
-
-    closeModals();
-    await refreshState(true);
-  } catch (err) {
-    setMsg(msg, err.message, 'err');
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-// 2. Refine Task Modal
-function openRefineModal(taskId = null) {
-  populateSelects();
-  const sel = $('r-task-select');
-  if (taskId) sel.value = taskId;
-  syncRefineFormFromTask();
-  $('r-note').value = '';
-  $('r-files').value = '';
-  $('r-upload-bar').hidden = true;
-  setMsg($('r-msg'), '');
-  openModal('modal-refine');
-}
-
-function syncRefineFormFromTask() {
-  const t = STATE.tasks.find((x) => x.id === $('r-task-select').value);
-  $('r-instructions').value = t ? t.instructions || '' : '';
-}
-
-$('r-task-select').addEventListener('change', syncRefineFormFromTask);
-$('btn-quick-refine').addEventListener('click', () => openRefineModal());
-
-$('btn-refine-auto').addEventListener('click', async () => {
-  const t = STATE.tasks.find((x) => x.id === $('r-task-select').value);
-  if (!t) return;
-  const mediaNames = (t.mediaIds || []).map((id) => STATE.media.find((m) => m.id === id)?.fileName).filter(Boolean);
-  const res = await api('/api/refine-preview', {
-    method: 'POST',
-    json: {
-      agentId: t.agentId,
-      title: t.title,
-      instructions: ($('r-note').value ? `${$('r-instructions').value}\n\nCatatan tambahan: ${$('r-note').value}` : $('r-instructions').value),
-      leadName: t.leadName,
-      leadContact: t.leadContact,
-      leadChannel: t.leadChannel,
-      deadline: t.deadline,
-      mediaNames,
-    },
-  });
-  $('r-instructions').value = res.refined;
-  toast('Instruksi tugas dipertajam');
-});
-
-$('form-refine').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const taskId = $('r-task-select').value;
-  if (!taskId) return;
-  const task = STATE.tasks.find((x) => x.id === taskId);
-  const btn = $('btn-submit-refine');
-  const msg = $('r-msg');
-  btn.disabled = true;
-
-  try {
-    const files = [...$('r-files').files];
-    const addMediaIds = [];
-    if (files.length > 0) {
-      $('r-upload-bar').hidden = false;
-      for (let i = 0; i < files.length; i++) {
-        setMsg(msg, `Mengunggah media revisi (${i + 1}/${files.length})...`);
-        const med = await uploadSingleFile(
-          files[i],
-          {
-            leadName: task?.leadName || '',
-            leadContact: task?.leadContact || '',
-            leadChannel: task?.leadChannel || '',
-            captionNote: $('r-note').value || 'Revisi tugas',
-            agentId: task?.agentId || 'all',
-          },
-          (p) => {
-            $('r-upload-fill').style.width = `${Math.round(((i + p) / files.length) * 100)}%`;
-          }
-        );
-        addMediaIds.push(med.id);
-      }
-    }
-
-    setMsg(msg, 'Menyimpan revisi tugas ke vps-dimsum...');
-    await api(`/api/tasks/${taskId}/refine`, {
-      method: 'POST',
-      json: {
-        refineNote: $('r-note').value.trim(),
-        instructions: $('r-instructions').value.trim(),
-        addMediaIds,
-        requeueToInbox: $('r-requeue').checked,
-      },
-    });
-    closeModals();
-    await refreshState(true);
-    toast('Revisi tugas tersimpan & disinkronkan ke Muse');
-  } catch (err) {
-    setMsg(msg, err.message, 'err');
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-// 3. Standalone Media Upload Modal
-$('btn-open-upload-modal').addEventListener('click', () => {
+// Standalone Media Upload Modal
+function openStandaloneUploadModal() {
   $('form-upload-only').reset();
   populateSelects();
   $('u-bar').hidden = true;
   setMsg($('u-msg'), '');
   openModal('modal-upload');
-});
+}
+
+$('btn-open-upload-modal').addEventListener('click', openStandaloneUploadModal);
+$('btn-top-upload').addEventListener('click', openStandaloneUploadModal);
 
 $('form-upload-only').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const files = [...$('u-files').files];
-  if (!files.length) return;
+  const file = $('u-files').files?.[0];
+  if (!file) return;
+  const target = $('u-agent').value;
   const btn = $('btn-submit-upload');
   const msg = $('u-msg');
   btn.disabled = true;
   $('u-bar').hidden = false;
 
   try {
-    for (let i = 0; i < files.length; i++) {
-      setMsg(msg, `Mengunggah (${i + 1}/${files.length}) ${files[i].name}...`);
-      await uploadSingleFile(
-        files[i],
-        {
-          agentId: $('u-agent').value,
-          leadName: $('u-lead').value.trim(),
-          leadContact: $('u-contact').value.trim(),
-          captionNote: $('u-note').value.trim(),
-        },
-        (p) => {
-          $('u-fill').style.width = `${Math.round(((i + p) / files.length) * 100)}%`;
-        }
-      );
+    setMsg(msg, `Mengunggah "${file.name}" ke Google Drive VPS-DIMSUM...`);
+    const dims = await probeMediaDimensions(file);
+    const med = await uploadSingleFile(
+      file,
+      {
+        agentId: target === 'library_only' ? 'all' : target,
+        width: dims.width,
+        height: dims.height,
+      },
+      (p) => {
+        $('u-fill').style.width = `${Math.round(p * 100)}%`;
+      }
+    );
+
+    if (target !== 'library_only') {
+      setMsg(msg, 'Memasang media ke campaign aktif...');
+      await api(`/api/campaigns/${encodeURIComponent(target)}`, {
+        method: 'PATCH',
+        json: { mediaId: med.id },
+      });
+      resetDraftFor(target);
     }
+
     closeModals();
     await refreshState(true);
-    switchView('media');
-    toast(`${files.length} file berhasil diunggah`);
+    toast(
+      target === 'library_only'
+        ? `"${file.name}" tersimpan di Google Drive VPS-DIMSUM`
+        : `"${file.name}" diunggah & dipasang ke campaign!`
+    );
   } catch (err) {
     setMsg(msg, err.message, 'err');
   } finally {
@@ -1433,7 +1469,7 @@ $('btn-sync-drive').addEventListener('click', async () => {
   }
 });
 
-// 4. Google Drive Bridge Settings Modal
+// Google Drive Bridge Settings Modal
 function syncDrivePanes() {
   const m = $('drv-mode').value;
   $('drv-pane-script').hidden = m !== 'apps_script';
@@ -1446,13 +1482,12 @@ function openDriveModal() {
   const d = STATE.drive || {};
   $('drv-mode').value = d.mode && d.mode !== 'none' && d.mode !== 'env' ? d.mode : 'apps_script';
   $('drv-folder').value = d.folderId || '13gd4ud4YdFth9FLFZaPjwztvewQ4PSlP';
-  $('drv-subfolder').checked = Boolean(d.createTaskSubfolder);
   $('gas-template').textContent = d.appsScriptTemplate || '';
   syncDrivePanes();
   setMsg(
     $('drv-msg'),
     d.configured
-      ? `Status aktif (${d.mode})${d.lastTestedAt ? ` · Terverifikasi ${fmtDT(d.lastTestedAt)}` : ''}`
+      ? `Terhubung aktif (${d.mode})${d.lastTestedAt ? ` · Terverifikasi ${fmtDT(d.lastTestedAt)}` : ''}`
       : 'Belum terhubung. Salin kode Apps Script di atas ke script.google.com lalu tempel Web App URL-nya.',
     d.configured ? 'ok' : ''
   );
@@ -1479,7 +1514,6 @@ $('form-drive').addEventListener('submit', async (e) => {
       json: {
         mode: $('drv-mode').value,
         folderId: $('drv-folder').value.trim(),
-        createTaskSubfolder: $('drv-subfolder').checked,
         appsScriptUrl: $('drv-script-url').value.trim(),
         oauthJson: $('drv-oauth-json').value.trim(),
         serviceAccountJson: $('drv-sa-json').value.trim(),

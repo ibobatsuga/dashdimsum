@@ -15,9 +15,10 @@ const MUSE_AGENTS = [
   {
     id: 'kalcer',
     code: 'MUSE-01',
+    fileKey: 'KALCER',
     prefix: 'kalcer',
     nama: 'ADMIN DJ KALCER',
-    jenis: 'Koordinator Utama',
+    jenis: 'Koordinator & Outreach',
     divisi: 'Koordinasi & Laporan',
     peran: 'Koordinator VM vps-dimsum · Lapor ke SundaySpin',
     agentFile: 'admin-dj-kalcer.md',
@@ -26,33 +27,36 @@ const MUSE_AGENTS = [
   {
     id: 'jingle',
     code: 'MUSE-02',
+    fileKey: 'JINGLE',
     prefix: 'jingle',
     nama: 'Bikin Jingle',
-    jenis: 'Pekerja Audio',
+    jenis: 'Campaign Audio & Musik',
     divisi: 'Jingle & Musik',
-    peran: 'Produksi jingle, aransemen & materi audio klien',
+    peran: 'Campaign penawaran jingle, aransemen & materi audio klien',
     agentFile: 'bikin-jingle.md',
     warna: '#9b87d6',
   },
   {
     id: 'indovoiceover',
     code: 'MUSE-03',
+    fileKey: 'INDOVOICEOVER',
     prefix: 'indovoiceover',
     nama: 'Indovoiceover',
-    jenis: 'Pekerja Voiceover',
+    jenis: 'Campaign Voiceover',
     divisi: 'Voiceover & Narasi',
-    peran: 'Produksi voiceover, dubbing & follow-up leads VO',
+    peran: 'Campaign voiceover, dubbing & follow-up leads VO',
     agentFile: 'indovoiceover.md',
     warna: '#ff669e',
   },
   {
     id: 'printpose',
     code: 'MUSE-04',
+    fileKey: 'PRINTPOSE',
     prefix: 'printpose',
     nama: 'Print & Pose',
-    jenis: 'Pekerja Visual & Leads',
+    jenis: 'Campaign Visual & Leads',
     divisi: 'Print, Pose & Promo',
-    peran: 'Materi visual, katalog & pengiriman aset ke calon klien',
+    peran: 'Campaign materi visual, katalog & penawaran ke calon klien',
     agentFile: 'print-and-pose.md',
     warna: '#f4a261',
   },
@@ -64,16 +68,6 @@ function sha256(s) {
 
 function agentMeta(id) {
   return MUSE_AGENTS.find((a) => a.id === id) || MUSE_AGENTS[0];
-}
-
-function slugify(s) {
-  return (
-    String(s || 'tugas')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 42) || 'tugas'
-  );
 }
 
 function fmtWIB(iso) {
@@ -98,6 +92,20 @@ function fmtSize(bytes) {
   const n = Number(bytes || 0);
   if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
   return Math.max(1, Math.round(n / 1024)) + ' KB';
+}
+
+function defaultCampaignFor(agent) {
+  return {
+    agentId: agent.id,
+    code: agent.code,
+    fileKey: agent.fileKey,
+    status: 'running', // 'running' | 'paused' | 'stopped'
+    channels: ['WhatsApp', 'Email', 'Instagram'],
+    caption: '',
+    mediaId: null,
+    updatedAt: null,
+    revision: 0,
+  };
 }
 
 // ---------------- Auth Helpers ----------------
@@ -208,17 +216,17 @@ async function ibxGetFile(remotePath) {
   return Buffer.from(ab);
 }
 
-// ---------------- VM State Read/Write Script (Single 80ms Exec) ----------------
+// ---------------- Single-Exec Workspace State Reader ----------------
 
 const PY_SYNC_STATE = `
-import os, json, uuid, time, datetime
+import os, json, uuid, datetime
 
 WS = "/data/workspace"
 CC = os.path.join(WS, ".command-center")
 DB_FILE = os.path.join(CC, "db.json")
 SEC_FILE = os.path.join(CC, "secrets.json")
 
-for d in [WS, CC, f"{WS}/media", f"{WS}/tasks/inbox", f"{WS}/tasks/in-progress", f"{WS}/tasks/done", f"{WS}/tasks/cancelled", f"{WS}/agents", f"{WS}/results", f"{WS}/reports"]:
+for d in [WS, CC, f"{WS}/campaigns", f"{WS}/media", f"{WS}/agents", f"{WS}/results", f"{WS}/reports"]:
     os.makedirs(d, exist_ok=True)
 try:
     os.chmod(CC, 0o700)
@@ -229,7 +237,14 @@ try:
     with open(DB_FILE, "r", encoding="utf-8") as f:
         db = json.load(f)
 except Exception:
-    db = {"nextCode": 1, "tasks": [], "media": [], "activity": []}
+    db = {"campaigns": {}, "media": [], "activity": []}
+
+if "campaigns" not in db or not isinstance(db["campaigns"], dict):
+    db["campaigns"] = {}
+if "media" not in db or not isinstance(db["media"], list):
+    db["media"] = []
+if "activity" not in db or not isinstance(db["activity"], list):
+    db["activity"] = []
 
 try:
     with open(SEC_FILE, "r", encoding="utf-8") as f:
@@ -240,94 +255,6 @@ except Exception:
         json.dump(sec, f, indent=2)
     os.chmod(SEC_FILE, 0o600)
 
-dirty = False
-found = {}
-for st in ["inbox", "in-progress", "done"]:
-    st_dir = os.path.join(WS, "tasks", st)
-    for name in os.listdir(st_dir):
-        if not name.endswith(".md") or name.upper() == "README.MD":
-            continue
-        fp = os.path.join(st_dir, name)
-        if os.path.isfile(fp):
-            stat = os.stat(fp)
-            with open(fp, "r", encoding="utf-8", errors="replace") as fh:
-                content = fh.read()
-            mtime = datetime.datetime.fromtimestamp(stat.st_mtime, datetime.timezone.utc).isoformat()
-            found[name] = {"stage": st, "content": content, "mtime": mtime}
-
-for t in db.get("tasks", []):
-    if t.get("stage") == "cancelled":
-        continue
-    hit = found.pop(t.get("fileName", ""), None)
-    if hit:
-        if hit["stage"] != t.get("stage"):
-            prev = t.get("stage")
-            t["stage"] = hit["stage"]
-            t["updatedAt"] = hit["mtime"]
-            if hit["stage"] == "done" and not t.get("completedAt"):
-                t["completedAt"] = hit["mtime"]
-            db.setdefault("activity", []).insert(0, {
-                "id": str(uuid.uuid4()),
-                "at": hit["mtime"],
-                "actor": t.get("agentId", "Muse"),
-                "text": f"Tugas #{t.get('code')} ({t.get('title')}) pindah dari {prev} ke {hit['stage']}"
-            })
-            dirty = True
-        idx = hit["content"].rfind("pindahkan file tugas ini ke")
-        if idx != -1:
-            nl = hit["content"].find("\\n", idx)
-            if nl != -1:
-                tail = hit["content"][nl+1:].replace("## Catatan Hasil Muse", "").strip()
-                if tail and tail != t.get("agentNote", ""):
-                    t["agentNote"] = tail
-                    dirty = True
-
-def infer_agent(fname, body):
-    low = fname.lower()
-    if low.startswith("indovoiceover-") or "vo-" in low or "indovoiceover" in body.lower():
-        return "indovoiceover"
-    if low.startswith("printpose-") or "print" in low or "print & pose" in body.lower():
-        return "printpose"
-    if low.startswith("jingle-") or "jingle" in low or "bikin jingle" in body.lower():
-        return "jingle"
-    return "kalcer"
-
-for fname, info in found.items():
-    code = db.get("nextCode", 1)
-    db["nextCode"] = code + 1
-    first_line = info["content"].splitlines()[0] if info["content"].splitlines() else fname
-    title = first_line.lstrip("# ").strip() or fname[:-3]
-    db.setdefault("tasks", []).insert(0, {
-        "id": str(uuid.uuid4()),
-        "code": code,
-        "fileName": fname,
-        "agentId": infer_agent(fname, info["content"]),
-        "title": title,
-        "instructions": info["content"],
-        "priority": "normal",
-        "deadline": None,
-        "leadName": "",
-        "leadContact": "",
-        "leadChannel": "",
-        "stage": info["stage"],
-        "mediaIds": [],
-        "refinements": [],
-        "replacedCount": 0,
-        "agentNote": "",
-        "source": "vm",
-        "createdAt": info["mtime"],
-        "updatedAt": info["mtime"],
-        "completedAt": info["mtime"] if info["stage"] == "done" else None,
-    })
-    dirty = True
-
-if dirty:
-    db["activity"] = db.get("activity", [])[:80]
-    tmp = DB_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(db, f, indent=2)
-    os.replace(tmp, DB_FILE)
-
 agent_files = {}
 ag_dir = os.path.join(WS, "agents")
 for fn in os.listdir(ag_dir):
@@ -337,7 +264,7 @@ for fn in os.listdir(ag_dir):
         with open(fp, "r", encoding="utf-8", errors="replace") as f:
             agent_files[fn] = {
                 "updatedAt": datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).isoformat(),
-                "summary": f.read(500).strip()
+                "summary": f.read(600).strip()
             }
 
 def scan_outputs(sub):
@@ -405,6 +332,7 @@ WS = "/data/workspace"
 CC = os.path.join(WS, ".command-center")
 DB_FILE = os.path.join(CC, "db.json")
 os.makedirs(CC, exist_ok=True)
+os.makedirs(os.path.join(WS, "campaigns"), exist_ok=True)
 
 db = INPUT["db"]
 tmp = DB_FILE + ".tmp"
@@ -456,146 +384,110 @@ if INPUT.get("patch"):
 print(json.dumps(sec))
 `;
 
-// ---------------- Markdown Generators ----------------
+// ---------------- Campaign Markdown & Kanban Generators ----------------
 
-function renderTaskMarkdown(task, allMedia) {
-  const agent = agentMeta(task.agentId);
-  const mediaList = (task.mediaIds || [])
-    .map((mid) => allMedia.find((m) => m.id === mid))
-    .filter(Boolean);
+const STATUS_BANNER = {
+  running: 'RUNNING (AKTIF — JALANKAN PENGIRIMAN CAMPAIGN SESUAI JADWAL)',
+  paused: 'PAUSED / HOLD (DIJEDA SEMENTARA — TAHAN SELURUH PENGIRIMAN EMAIL / WA / IG SAMPAI KEMBALI RUNNING)',
+  stopped: 'STOPPED (DIHENTIKAN — HENTIKAN SELURUH PENGIRIMAN CAMPAIGN INI)',
+};
+
+function renderCampaignMarkdown(agent, camp, mediaItem) {
+  const st = camp.status || 'running';
+  const channels = Array.isArray(camp.channels) && camp.channels.length ? camp.channels.join(', ') : 'WhatsApp, Email, Instagram';
+  const dimText = mediaItem?.width && mediaItem?.height ? `${mediaItem.width} × ${mediaItem.height} · ` : '';
 
   const lines = [
-    `# TUGAS #${task.code} — ${task.title}`,
+    `# CAMPAIGN AKTIF — ${agent.nama} (#${agent.code})`,
     '',
-    `- **Kode Tugas:** #${task.code}`,
-    `- **Untuk Muse:** ${agent.nama} (${agent.jenis})`,
-    `- **Prioritas:** ${(task.priority || 'normal').toUpperCase()}`,
-    `- **Deadline:** ${task.deadline || '-'}`,
-    `- **Dibuat:** ${fmtWIB(task.createdAt)}`,
-    `- **Diperbarui:** ${fmtWIB(task.updatedAt)}`,
+    `- **Kode Unit:** #${agent.code} (${agent.fileKey})`,
+    `- **Status Eksekusi CEO:** **${STATUS_BANNER[st] || STATUS_BANNER.running}**`,
+    `- **Channel Aktif:** ${channels}`,
+    `- **Revisi Ke:** ${camp.revision || 0}`,
+    `- **Terakhir Diperbarui CEO:** ${camp.updatedAt ? fmtWIB(camp.updatedAt) : 'Default aktif'}`,
+    '',
   ];
 
-  if (task.leadName || task.leadContact || task.leadChannel) {
+  if (st !== 'running') {
     lines.push(
-      '',
-      '## Target Calon Klien / Leads',
-      '',
-      `- **Nama Calon Klien / Brand:** ${task.leadName || '-'}`,
-      `- **Kontak / Handle Tujuan:** ${task.leadContact || '-'}`,
-      `- **Channel Pengiriman:** ${task.leadChannel || '-'}`
-    );
-  }
-
-  if (task.replacedCount > 0 || (task.refinements && task.refinements.length > 0)) {
-    lines.push(
-      '',
-      `> **[PERHATIAN UNTUK MUSE]** Tugas ini telah diperbarui / di-refine pada ${fmtWIB(task.updatedAt)}. Pastikan memakai instruksi dan aset terbaru di bawah ini.`
-    );
-  }
-
-  lines.push('', '## Instruksi Tugas', '', task.instructions || '(Tanpa instruksi tambahan)');
-
-  if (mediaList.length > 0) {
-    lines.push(
-      '',
-      '## Lampiran Gambar / Video untuk Dikirim ke Calon Klien / Leads',
-      '',
-      `- **Folder Utama Google Drive VPS-DIMSUM:** ${GDRIVE_FOLDER_URL}`,
+      `> **[INSTRUKSI WAJIB DARI CEO]** Campaign **${agent.nama}** saat ini berstatus **${st.toUpperCase()}**. Jangan mengirim Email, WhatsApp, atau DM Instagram keluar sampai file ini kembali berstatus **RUNNING**.`,
       ''
     );
-    mediaList.forEach((m, idx) => {
-      lines.push(`### ${idx + 1}. ${m.fileName} (${fmtSize(m.size)} · ${m.mimeType})`);
-      if (m.driveStatus === 'synced' && m.driveViewUrl) {
-        lines.push(`- **Link Google Drive (VPS-DIMSUM):** ${m.driveViewUrl}`);
-        lines.push(`- **Direct Download Google Drive:** ${m.driveDownloadUrl}`);
-      } else {
-        lines.push(`- **Folder Google Drive VPS-DIMSUM:** ${GDRIVE_FOLDER_URL}`);
-      }
-      if (m.localPath) {
-        lines.push(`- **Path Lokal Siap Pakai di VM vps-dimsum:** \`${m.localPath}\``);
-      }
-      if (m.captionNote) {
-        lines.push(`- **Catatan / Caption Pengiriman:** ${m.captionNote}`);
-      }
-      lines.push('');
-    });
-  }
-
-  if (task.refinements && task.refinements.length > 0) {
-    lines.push('## Riwayat Refinement / Revisi Tugas', '');
-    for (const r of task.refinements) {
-      lines.push(`- **[Revisi v${r.version} · ${fmtWIB(r.at)}]** ${r.note}`);
-    }
-    lines.push('');
   }
 
   lines.push(
-    '## Protokol Eksekusi Muse',
+    '## Caption / Copywriting Campaign Aktif',
     '',
-    `1. Klaim tugas secara atomik dengan \`mv\` dari \`/data/workspace/tasks/inbox/${task.fileName}\` ke \`/data/workspace/tasks/in-progress/${task.fileName}\`.`,
-    `2. Ambil gambar/video yang ditugaskan dari folder Google Drive **VPS-DIMSUM** (${GDRIVE_FOLDER_URL}) atau langsung dari \`/data/workspace/media/\`.`,
-    '3. Sesuai `COORDINATOR.md`: pengiriman keluar (WhatsApp/DM/Email ke calon klien) wajib dikonfirmasi ke user di chat masing-masing sebelum dieksekusi.',
-    `4. Simpan hasil di \`/data/workspace/results/\`, lalu setelah selesai pindahkan file ini ke \`/data/workspace/tasks/done/${task.fileName}\` beserta ringkasan hasil di bawah garis ini.`,
+    camp.caption && camp.caption.trim()
+      ? camp.caption.trim()
+      : '(Menggunakan caption bawaan yang sedang berjalan di Muse masing-masing — belum ada override caption baru dari CEO.)',
+    '',
+    '## Media / Gambar Campaign Aktif',
     ''
   );
 
-  if (task.agentNote) {
-    lines.push('## Catatan Hasil Muse', '', task.agentNote, '');
+  if (mediaItem) {
+    lines.push(
+      `- **Nama File:** ${mediaItem.fileName} (${dimText}${fmtSize(mediaItem.size)} · ${mediaItem.mimeType})`,
+      `- **Folder Utama Google Drive VPS-DIMSUM:** ${GDRIVE_FOLDER_URL}`,
+      ...(mediaItem.driveViewUrl ? [`- **Link Google Drive:** ${mediaItem.driveViewUrl}`] : []),
+      ...(mediaItem.driveDownloadUrl ? [`- **Direct Download Google Drive:** ${mediaItem.driveDownloadUrl}`] : []),
+      ...(mediaItem.localPath ? [`- **Path Lokal Siap Pakai di VM vps-dimsum:** \`${mediaItem.localPath}\``] : []),
+      ''
+    );
+  } else {
+    lines.push(
+      '- Belum ada penggantian gambar baru dari Dashboard (gunakan materi visual yang sedang aktif di Muse masing-masing, atau cek folder Google Drive VPS-DIMSUM: ' +
+        GDRIVE_FOLDER_URL +
+        ').',
+      ''
+    );
   }
+
+  lines.push(
+    '## Aturan Wajib bagi Muse (' + agent.nama + ')',
+    '',
+    `1. Setiap cek berkala tiap jam (menit \`:00\`) dan sebelum mengirim campaign keluar (Email / WhatsApp / Instagram DM), baca file \`/data/workspace/campaigns/${agent.fileKey}.md\` ini terlebih dahulu.`,
+    '2. Jika status **PAUSED / HOLD** atau **STOPPED**, tahan seluruh pengiriman keluar.',
+    '3. Jika ada **Caption** atau **Media/Gambar** di atas, gunakan versi terbaru tersebut untuk pengiriman ke calon klien/leads.',
+    `4. Tetap kirim laporan hasil outreach yang sudah dikerjakan (\`SELESAI_${agent.fileKey}_YYYY-MM-DD_<topik>.md\`) dan rencana berikutnya (\`RENCANA_${agent.fileKey}_YYYY-MM-DD_<topik>.md\`) ke \`/data/workspace/reports/\`.`,
+    ''
+  );
 
   return lines.join('\n');
 }
 
-function buildKanbanMarkdown(db, agentFiles = {}) {
-  const inbox = (db.tasks || []).filter((t) => t.stage === 'inbox');
-  const inProg = (db.tasks || []).filter((t) => t.stage === 'in-progress');
-  const done = (db.tasks || []).filter((t) => t.stage === 'done').slice(0, 20);
-
-  const fmtRow = (t) => {
-    const ag = agentMeta(t.agentId).nama;
-    const mCount = (t.mediaIds || []).length;
-    const lead = t.leadName ? ` · Klien: ${t.leadName}` : '';
-    const med = mCount ? ` · ${mCount} media Drive VPS-DIMSUM` : '';
-    return `- **#${t.code}** [${ag}] ${t.title} *(Prio: ${t.priority}${lead}${med})* → \`${t.fileName}\``;
-  };
+function buildKanbanMarkdown(campaignsMap, mediaList, agentFiles = {}) {
+  const rows = MUSE_AGENTS.map((a) => {
+    const c = campaignsMap[a.id] || defaultCampaignFor(a);
+    const m = c.mediaId ? mediaList.find((x) => x.id === c.mediaId) : null;
+    const stTag = c.status === 'paused' ? 'PAUSED / HOLD' : c.status === 'stopped' ? 'STOPPED' : 'RUNNING';
+    const mediaInfo = m ? `Media: ${m.fileName} (Drive VPS-DIMSUM)` : 'Media bawaan Muse';
+    const capInfo = c.caption?.trim() ? `Caption diperbarui (${c.caption.trim().length} kar)` : 'Caption bawaan Muse';
+    const seen = agentFiles?.[a.agentFile] ? 'Aktif cek tiap jam' : 'Terhubung';
+    return `- **${a.nama}** (\`#${a.code}\`) — Status Campaign: **${stTag}** · ${capInfo} · ${mediaInfo} · Agent: ${seen} → \`/data/workspace/campaigns/${a.fileKey}.md\``;
+  });
 
   return [
-    '# KANBAN BOARD - VM vps-dimsum (InstaBox)',
+    '# STATUS CAMPAIGN SALES & MARKETING - VM vps-dimsum',
     '',
-    `Update terakhir: ${fmtWIB(new Date().toISOString())} (sinkron otomatis dengan Dimsum Command Center)`,
-    `Folder Google Drive Media Leads (VPS-DIMSUM): ${GDRIVE_FOLDER_URL}`,
+    `Update terakhir: ${fmtWIB(new Date().toISOString())} (disinkronkan otomatis dari Dashboard CEO)`,
+    `Folder Google Drive Media Campaign (VPS-DIMSUM): ${GDRIVE_FOLDER_URL}`,
     '',
-    '## TIM MUSE DI VM INI (4 MUSE)',
-    ...MUSE_AGENTS.map((a) => {
-      const active = Boolean(agentFiles[a.agentFile]) || a.id === 'kalcer' || a.id === 'jingle';
-      return `- **${a.nama}** (${a.jenis}) — ${active ? 'Aktif' : 'Siap menerima tugas'}`;
-    }),
+    '## KONTROL CAMPAIGN 4 MUSE',
+    ...rows,
     '',
-    '## MASUK / INBOX - tugas baru di folder tasks/inbox',
-    ...(inbox.length ? inbox.map(fmtRow) : ['- (belum ada tugas di inbox)']),
-    '',
-    '## SEDANG DIKERJAKAN - tasks/in-progress',
-    ...(inProg.length ? inProg.map(fmtRow) : ['- (kosong)']),
-    '',
-    '## SELESAI - tasks/done',
-    ...(done.length ? done.map(fmtRow) : ['- 2026-11-29: Dimsum Command Center & 4 Muse siap']),
-    '',
-    '## ATURAN SINGKAT',
-    '- Klaim hanya tugas sesuai peranmu dengan `mv` atomik dari `inbox` ke `in-progress`.',
-    `- Gambar & video untuk dikirim ke calon klien/leads tersedia di Google Drive **VPS-DIMSUM** (${GDRIVE_FOLDER_URL}) dan \`/data/workspace/media/\`.`,
-    '- Jangan pasang cron/polling <= 30 menit agar VM tetap bisa auto-suspend saat idle.',
+    '## PROTOKOL WAJIB TIAP JAM (MENIT :00 WIB)',
+    '- Setiap Muse wajib mengecek file `/data/workspace/campaigns/<KODE>.md` miliknya (`KALCER.md`, `JINGLE.md`, `INDOVOICEOVER.md`, `PRINTPOSE.md`).',
+    '- Bila status `PAUSED / HOLD` atau `STOPPED`, hentikan/tahan pengiriman keluar (Email/WA/IG) sampai CEO mengubah kembali ke `RUNNING`.',
+    '- Bila CEO mengganti caption atau gambar campaign di Dashboard, langsung gunakan versi terbaru tersebut.',
+    '- Laporan outreach yang sudah dikerjakan (`SELESAI_...`) & rencana ke depan (`RENCANA_...`) tetap dikirim ke `/data/workspace/reports/`.',
     '',
   ].join('\n');
 }
 
 function buildAppsScriptTemplate(folderId, bridgeSecret) {
-  return `// Google Apps Script Bridge — VPS-DIMSUM Command Center
-// Langkah pasang (1 menit, cukup sekali):
-// 1. Buka https://script.google.com -> klik "New project" -> hapus kode bawaan & tempel kode ini.
-// 2. Klik tombol biru "Deploy" -> "New deployment" -> klik ikon roda gigi -> pilih "Web app".
-// 3. Isi Execute as: "Me" dan Who has access: "Anyone" -> klik "Deploy" & Authorize akun Google pemilik folder VPS-DIMSUM.
-// 4. Salin Web App URL (https://script.google.com/macros/s/.../exec) lalu tempel di kolom Pengaturan Google Drive Dashboard.
-
+  return `// Google Apps Script Bridge — VPS-DIMSUM Dashboard
 const FOLDER_ID = "${folderId}";
 const BRIDGE_SECRET = "${bridgeSecret}";
 
@@ -627,7 +519,7 @@ function doPost(e) {
       name: file.getName(),
       webViewLink: "https://drive.google.com/file/d/" + id + "/view?usp=drivesdk",
       downloadLink: "https://drive.google.com/uc?export=download&id=" + id,
-      thumbnailLink: "https://drive.google.com/thumbnail?id=" + id + "&sz=w800",
+      thumbnailLink: "https://drive.google.com/thumbnail?id=" + id + "&sz=w1000",
       folderUrl: targetFolder.getUrl()
     });
   } catch (err) {
@@ -728,52 +620,6 @@ async function postAppsScript(url, payload) {
   return JSON.parse(await res.text());
 }
 
-function buildSmartRefinedBrief({ agentId, title, instructions, leadName, leadContact, leadChannel, mediaNames = [], deadline }) {
-  const ag = agentMeta(agentId === 'all' ? 'kalcer' : agentId);
-  const roleGuide = {
-    kalcer: 'Koordinasikan pembagian kerja tim Muse, verifikasi kesiapan materi di `/data/workspace`, dan susun ringkasan progres untuk SundaySpin.',
-    jingle: 'Pastikan kualitas produksi audio/jingle jernih, durasi presisi, hook kuat di 3 detik awal, dan format file siap kirim ke klien.',
-    indovoiceover: 'Pastikan intonasi voiceover natural Bahasa Indonesia, artikulasi nama brand/produk jelas, tempo sesuai brief, dan bebas noise.',
-    printpose: 'Pastikan visual/materi Print & Pose tajam, proporsi rapi sesuai identitas klien, dan siap dikirimkan ke calon klien/leads.',
-  }[ag.id];
-
-  const parts = [
-    '### Tujuan Utama',
-    instructions?.trim() ? instructions.trim() : `Selesaikan tugas "${title || 'Tugas Baru'}" sesuai tanggung jawab ${ag.nama}.`,
-    '',
-    `### Standar Kualitas (${ag.nama})`,
-    `- ${roleGuide}`,
-  ];
-
-  if (leadName || leadContact || leadChannel) {
-    parts.push(
-      '',
-      '### Detail Pengiriman ke Calon Klien / Leads',
-      `- **Calon Klien / Brand:** ${leadName || '(Sesuai daftar leads)'}`,
-      `- **Kontak / Handle:** ${leadContact || '-'}`,
-      `- **Channel:** ${leadChannel || 'WhatsApp / Instagram DM'}`,
-      `- **Protokol Kirim:** Ambil gambar/video dari folder Google Drive **VPS-DIMSUM** (${GDRIVE_FOLDER_URL}), siapkan pesan pengantar yang sopan & relevan, lalu konfirmasi di chat sebelum eksekusi kirim keluar.`
-    );
-  }
-
-  if (mediaNames.length > 0) {
-    parts.push(
-      '',
-      '### Aset Gambar / Video yang Ditugaskan',
-      ...mediaNames.map((n) => `- Gunakan file **${n}** dari link Google Drive VPS-DIMSUM pada lampiran tugas (atau dari \`/data/workspace/media/\`).`)
-    );
-  }
-
-  parts.push(
-    '',
-    '### Deliverable & Kriteria Selesai',
-    `- Simpan file/bukti hasil di \`/data/workspace/results/\`${deadline ? ` sebelum **${deadline}**` : ''}.`,
-    '- Pindahkan file tugas dari `in-progress` ke `done` dan tulis catatan ringkas hasilnya di bagian bawah file.'
-  );
-
-  return parts.join('\n');
-}
-
 // ---------------- Body Readers ----------------
 
 async function readRawBuffer(req, maxBytes = 4.2 * 1024 * 1024) {
@@ -803,9 +649,16 @@ function send(res, status, data, extraHeaders = {}) {
   res.end(JSON.stringify(data));
 }
 
-function stageRelPath(stage, fileName) {
-  const sub = ['inbox', 'in-progress', 'done', 'cancelled'].includes(stage) ? stage : 'inbox';
-  return `tasks/${sub}/${fileName}`;
+function ensureAllCampaigns(db) {
+  db.campaigns = db.campaigns || {};
+  for (const a of MUSE_AGENTS) {
+    if (!db.campaigns[a.id]) {
+      db.campaigns[a.id] = defaultCampaignFor(a);
+    } else {
+      db.campaigns[a.id] = { ...defaultCampaignFor(a), ...db.campaigns[a.id], agentId: a.id, code: a.code, fileKey: a.fileKey };
+    }
+  }
+  return db.campaigns;
 }
 
 // ---------------- Main Vercel Serverless Handler ----------------
@@ -820,7 +673,7 @@ export default async function handler(req, res) {
       return send(res, 200, { authenticated: isAuthenticated(req) });
     }
 
-    // 2. Login (env/hash password + optional custom override stored in VM)
+    // 2. Login
     if (pathname === '/api/auth/login' && req.method === 'POST') {
       const body = await readJson(req);
       const pw = String(body.password || body.passcode || '').trim();
@@ -851,24 +704,11 @@ export default async function handler(req, res) {
       return send(res, 200, { ok: true }, { 'Set-Cookie': 'dcc_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax' });
     }
 
-    // Require Auth for all routes below
     if (!isAuthenticated(req)) {
       return send(res, 401, { error: 'Sesi berakhir. Silakan login kembali.' });
     }
 
-    // 4. Non-waking VM status check
-    if (pathname === '/api/vm/status' && req.method === 'GET') {
-      const m = await ibxGetMachineStatus();
-      return send(res, 200, {
-        name: m?.name || 'vps-dimsum',
-        machineId: INSTABOX_MACHINE_ID,
-        state: m?.state || 'unknown',
-        ready: Boolean(m?.runtime?.ready),
-        autoSuspendAfterSeconds: m?.autoSuspendAfterSeconds || 1800,
-      });
-    }
-
-    // 5. Full State Sync
+    // 4. Full Dashboard State
     if (pathname === '/api/state' && req.method === 'GET') {
       const [vmStatus, synced] = await Promise.all([
         ibxGetMachineStatus(),
@@ -876,14 +716,30 @@ export default async function handler(req, res) {
       ]);
 
       const { db, secretsMeta, agentFiles, results, reports, kanbanMd, disk } = synced;
+      const campaignsMap = ensureAllCampaigns(db);
+      const mediaWithPreview = (db.media || []).map((m) => ({
+        ...m,
+        previewUrl:
+          m.driveFileId && (m.mimeType || '').startsWith('image/')
+            ? `https://drive.google.com/thumbnail?id=${m.driveFileId}&sz=w1000`
+            : `/api/media/raw?id=${encodeURIComponent(m.id)}`,
+      }));
+
       const agents = MUSE_AGENTS.map((a) => {
         const af = agentFiles?.[a.agentFile];
-        const checkedIn = Boolean(af) || a.id === 'kalcer' || a.id === 'jingle';
+        const myReports = (reports || []).filter((r) => r.name.toUpperCase().includes(a.fileKey));
+        const camp = campaignsMap[a.id];
+        const mediaObj = camp.mediaId ? mediaWithPreview.find((m) => m.id === camp.mediaId) || null : null;
         return {
           ...a,
-          checkedIn,
+          checkedIn: Boolean(af),
           lastSeenAt: af?.updatedAt || null,
           summary: af?.summary || '',
+          reportCount: myReports.length,
+          campaign: {
+            ...camp,
+            media: mediaObj,
+          },
         };
       });
 
@@ -895,14 +751,8 @@ export default async function handler(req, res) {
 
       return send(res, 200, {
         agents,
-        tasks: db.tasks || [],
-        media: (db.media || []).map((m) => ({
-          ...m,
-          previewUrl:
-            m.driveFileId && (m.mimeType || '').startsWith('image/')
-              ? `https://drive.google.com/thumbnail?id=${m.driveFileId}&sz=w800`
-              : m.driveViewUrl || `/api/media/raw?id=${encodeURIComponent(m.id)}`,
-        })),
+        campaigns: campaignsMap,
+        media: mediaWithPreview,
         results: results || [],
         reports: reports || [],
         kanbanMd: kanbanMd || '',
@@ -931,7 +781,7 @@ export default async function handler(req, res) {
       });
     }
 
-    // 6. Stream staged raw media from VM (fallback preview/download when needed)
+    // 5. Stream raw media file
     if (pathname === '/api/media/raw' && req.method === 'GET') {
       const id = url.searchParams.get('id') || '';
       const synced = await ibxExec(PY_SYNC_STATE, { defaultFolderId: GDRIVE_FOLDER_ID });
@@ -957,20 +807,83 @@ export default async function handler(req, res) {
       return res.end(buf);
     }
 
-    // 7. Smart Refine Preview
-    if (pathname === '/api/refine-preview' && req.method === 'POST') {
+    // 6. Update Campaign (1 Muse OR 'all' 4 Muse: status Start/Pause/Stop, caption, single active image/video, channels)
+    const campMatch = pathname.match(/^\/api\/campaigns\/([^/]+)$/);
+    if (campMatch && req.method === 'PATCH') {
+      const targetId = campMatch[1];
       const body = await readJson(req);
-      return send(res, 200, { refined: buildSmartRefinedBrief(body) });
+      const synced = await ibxExec(PY_SYNC_STATE, { defaultFolderId: GDRIVE_FOLDER_ID });
+      const db = synced.db;
+      const campaignsMap = ensureAllCampaigns(db);
+
+      const targetAgents = targetId === 'all' ? MUSE_AGENTS : [agentMeta(targetId)];
+      const now = new Date().toISOString();
+      const writeFiles = [];
+
+      for (const ag of targetAgents) {
+        const c = campaignsMap[ag.id];
+        if (body.status && ['running', 'paused', 'stopped'].includes(body.status)) {
+          c.status = body.status;
+        }
+        if (body.caption !== undefined) {
+          c.caption = String(body.caption).slice(0, 2200);
+        }
+        if (body.mediaId !== undefined) {
+          c.mediaId = body.mediaId || null;
+        }
+        if (Array.isArray(body.channels)) {
+          c.channels = body.channels;
+        }
+        c.updatedAt = now;
+        c.revision = (c.revision || 0) + 1;
+
+        const mediaItem = c.mediaId ? (db.media || []).find((x) => x.id === c.mediaId) : null;
+        const campMd = renderCampaignMarkdown(ag, c, mediaItem);
+        writeFiles.push(
+          {
+            relPath: `campaigns/${ag.fileKey}.md`,
+            content: campMd,
+          },
+          {
+            relPath: `tasks/inbox/${ag.prefix}-CAMPAIGN_AKTIF.md`,
+            content: campMd,
+          }
+        );
+      }
+
+      writeFiles.push({
+        relPath: 'KANBAN.md',
+        content: buildKanbanMarkdown(campaignsMap, db.media || [], synced.agentFiles),
+      });
+
+      const actionDesc = body.status
+        ? `Mengubah status campaign ${targetId === 'all' ? 'Semua 4 Muse' : agentMeta(targetId).nama} → ${body.status.toUpperCase()}`
+        : `Menyimpan perubahan materi campaign ${targetId === 'all' ? 'Semua 4 Muse' : agentMeta(targetId).nama}`;
+
+      db.activity = [
+        {
+          id: crypto.randomUUID(),
+          at: now,
+          actor: 'CEO',
+          text: actionDesc,
+        },
+        ...(db.activity || []),
+      ].slice(0, 80);
+
+      await ibxExec(PY_COMMIT_MUTATION, { db, writeFiles, deleteFiles: [] });
+      metric('command_center.task_mutated', 1, { action: body.status || 'save_campaign', outcome: 'success' });
+
+      return send(res, 200, { ok: true, campaigns: campaignsMap });
     }
 
-    // 8. Initialize Direct Browser-to-Google-Drive Upload (Bypasses Vercel 4.5 MB limit!)
+    // 7. Initialize Direct Browser-to-Google-Drive Upload
     if (pathname === '/api/media/init' && req.method === 'POST') {
       const body = await readJson(req);
       const sec = await ibxExec(PY_READ_SECRETS, {});
       const { drive, bridgeSecret } = resolveEffectiveDriveConfig(sec);
       const folderId = drive?.folderId || GDRIVE_FOLDER_ID;
       const mediaId = crypto.randomUUID();
-      const safeName = String(body.fileName || 'media')
+      const safeName = String(body.fileName || 'campaign-media')
         .replace(/[^\w.\- ()]+/g, '_')
         .slice(-120);
       const storedName = `${Date.now()}-${safeName}`;
@@ -1023,7 +936,6 @@ export default async function handler(req, res) {
         });
       }
 
-      // Fallback when Google Drive bridge isn't linked yet: stage <=3.8MB via /api/media/stage into /data/workspace/media
       return send(res, 200, {
         strategy: 'vm_stage',
         mediaId,
@@ -1033,7 +945,7 @@ export default async function handler(req, res) {
       });
     }
 
-    // 9. Stage binary file (supports multi-chunk append so large videos >4MB work seamlessly on Vercel!)
+    // 8. Multi-chunk binary stage onto vps-dimsum
     if (pathname === '/api/media/stage' && req.method === 'PUT') {
       const storedName = (url.searchParams.get('storedName') || '').replace(/[^a-zA-Z0-9._\- ()]/g, '_');
       const chunkIndex = Number(url.searchParams.get('chunk') || '0');
@@ -1059,7 +971,7 @@ print('{"ok": true}')
       return send(res, 200, { ok: true, localPath: remotePath, chunk: chunkIndex, bytes: buf.length });
     }
 
-    // 10. Finalize Media Registration (+ set public reader permission + mirror from Drive into VM /data/workspace/media)
+    // 9. Finalize Media Registration
     if (pathname === '/api/media/finalize' && req.method === 'POST') {
       const body = await readJson(req);
       const [sec, synced] = await Promise.all([
@@ -1068,6 +980,7 @@ print('{"ok": true}')
       ]);
       const { drive } = resolveEffectiveDriveConfig(sec);
       const db = synced.db;
+      ensureAllCampaigns(db);
 
       let driveFileId = body.driveFileId || null;
       let driveViewUrl = body.driveViewUrl || (driveFileId ? `https://drive.google.com/file/d/${driveFileId}/view` : null);
@@ -1087,7 +1000,6 @@ print('{"ok": true}')
 
       const localPath = body.localPath || `${WORKSPACE_DIR}/media/${body.storedName || body.fileName}`;
 
-      // Mirror Drive file onto /data/workspace/media in vps-dimsum if uploaded directly from browser to Google Drive
       if (driveDownloadUrl && !body.alreadyStagedOnVm) {
         try {
           await ibxExec(
@@ -1109,12 +1021,9 @@ print('{"ok": true}')
         localPath,
         mimeType: body.mimeType || 'application/octet-stream',
         size: Number(body.size || 0),
-        leadName: String(body.leadName || '').trim(),
-        leadContact: String(body.leadContact || '').trim(),
-        leadChannel: String(body.leadChannel || '').trim(),
-        captionNote: String(body.captionNote || '').trim(),
-        assignedAgents:
-          body.agentId && body.agentId !== 'all' ? [body.agentId] : MUSE_AGENTS.map((a) => a.id),
+        width: body.width ? Number(body.width) : null,
+        height: body.height ? Number(body.height) : null,
+        agentId: body.agentId || 'all',
         driveStatus,
         driveFileId,
         driveViewUrl,
@@ -1129,8 +1038,8 @@ print('{"ok": true}')
         {
           id: crypto.randomUUID(),
           at: item.createdAt,
-          actor: 'Dashboard',
-          text: `Upload media "${item.fileName}" (${driveStatus === 'synced' ? 'tersimpan di Google Drive VPS-DIMSUM' : 'tersimpan di VM'})`,
+          actor: 'CEO',
+          text: `Mengunggah media campaign "${item.fileName}" (${driveStatus === 'synced' ? 'tersimpan di Google Drive VPS-DIMSUM' : 'tersimpan di VM'})`,
         },
         ...(db.activity || []),
       ].slice(0, 80);
@@ -1138,231 +1047,19 @@ print('{"ok": true}')
       await ibxExec(PY_COMMIT_MUTATION, { db, writeFiles: [], deleteFiles: [] });
       metric('command_center.media_synced', 1, { mode: drive?.mode || 'vm_stage', outcome: driveStatus === 'synced' ? 'success' : 'staged' });
 
-      return send(res, 201, { ok: true, media: item });
-    }
-
-    // 11. Create Task (for 1 Muse OR Broadcast to All 4 Muse)
-    if (pathname === '/api/tasks' && req.method === 'POST') {
-      const body = await readJson(req);
-      const title = String(body.title || '').trim();
-      if (!title) return send(res, 400, { error: 'Judul perintah/tugas wajib diisi.' });
-
-      const synced = await ibxExec(PY_SYNC_STATE, { defaultFolderId: GDRIVE_FOLDER_ID });
-      const db = synced.db;
-
-      const targetAgent = String(body.agentId || 'kalcer').trim();
-      const broadcastMode = String(body.broadcastMode || 'each');
-      const recipientIds =
-        targetAgent === 'all'
-          ? broadcastMode === 'coordinator'
-            ? ['kalcer']
-            : MUSE_AGENTS.map((a) => a.id)
-          : [agentMeta(targetAgent).id];
-
-      const now = new Date().toISOString();
-      const mediaIds = Array.isArray(body.mediaIds) ? body.mediaIds : [];
-      const created = [];
-      const writeFiles = [];
-
-      for (const aid of recipientIds) {
-        const ag = agentMeta(aid);
-        const code = db.nextCode || 1;
-        db.nextCode = code + 1;
-        const fileName = `${ag.prefix}-T${String(code).padStart(3, '0')}-${slugify(title)}.md`;
-        const task = {
-          id: crypto.randomUUID(),
-          code,
-          fileName,
-          agentId: ag.id,
-          title,
-          instructions:
-            targetAgent === 'all' && broadcastMode === 'coordinator'
-              ? `[PERINTAH UNTUK SEMUA 4 MUSE — KOORDINASIKAN OLEH ADMIN DJ KALCER]\n\n${String(body.instructions || '').trim()}`
-              : String(body.instructions || '').trim(),
-          priority: ['tinggi', 'normal', 'rendah'].includes(body.priority) ? body.priority : 'normal',
-          deadline: body.deadline ? String(body.deadline).trim() : null,
-          leadName: String(body.leadName || '').trim(),
-          leadContact: String(body.leadContact || '').trim(),
-          leadChannel: String(body.leadChannel || '').trim(),
-          stage: 'inbox',
-          mediaIds,
-          refinements: [],
-          replacedCount: 0,
-          agentNote: '',
-          source: 'dashboard',
-          createdAt: now,
-          updatedAt: now,
-          completedAt: null,
-        };
-        db.tasks = [task, ...(db.tasks || [])];
-        created.push(task);
-        writeFiles.push({
-          relPath: stageRelPath('inbox', fileName),
-          content: renderTaskMarkdown(task, db.media || []),
-        });
-      }
-
-      db.activity = [
-        {
-          id: crypto.randomUUID(),
-          at: now,
-          actor: 'Dashboard',
-          text: `Memberi ${created.length > 1 ? `perintah ke semua 4 Muse` : `Tugas #${created[0].code} ke ${agentMeta(created[0].agentId).nama}`}: "${title}"`,
+      return send(res, 201, {
+        ok: true,
+        media: {
+          ...item,
+          previewUrl:
+            item.driveFileId && (item.mimeType || '').startsWith('image/')
+              ? `https://drive.google.com/thumbnail?id=${item.driveFileId}&sz=w1000`
+              : `/api/media/raw?id=${encodeURIComponent(item.id)}`,
         },
-        ...(db.activity || []),
-      ].slice(0, 80);
-
-      writeFiles.push({
-        relPath: 'KANBAN.md',
-        content: buildKanbanMarkdown(db, synced.agentFiles),
       });
-
-      await ibxExec(PY_COMMIT_MUTATION, { db, writeFiles, deleteFiles: [] });
-      metric('command_center.task_mutated', 1, { action: 'create', outcome: 'success' });
-
-      return send(res, 201, { ok: true, tasks: created });
     }
 
-    // 12. Update / Replace / Reassign / Move / Cancel Task
-    const taskMatch = pathname.match(/^\/api\/tasks\/([^/]+)$/);
-    if (taskMatch && (req.method === 'PATCH' || req.method === 'DELETE')) {
-      const taskId = taskMatch[1];
-      const body = req.method === 'PATCH' ? await readJson(req) : { stage: 'cancelled' };
-      const synced = await ibxExec(PY_SYNC_STATE, { defaultFolderId: GDRIVE_FOLDER_ID });
-      const db = synced.db;
-      const task = (db.tasks || []).find((t) => t.id === taskId);
-      if (!task) return send(res, 404, { error: 'Tugas tidak ditemukan.' });
-
-      const oldFile = task.fileName;
-      const deleteFiles = ['inbox', 'in-progress', 'done', 'cancelled'].map((s) => stageRelPath(s, oldFile));
-
-      if (body.agentId && body.agentId !== task.agentId) {
-        const ag = agentMeta(body.agentId);
-        task.agentId = ag.id;
-        task.fileName = `${ag.prefix}-T${String(task.code).padStart(3, '0')}-${slugify(body.title || task.title)}.md`;
-      } else if (body.title && body.title.trim() && body.title.trim() !== task.title) {
-        const ag = agentMeta(task.agentId);
-        task.fileName = `${ag.prefix}-T${String(task.code).padStart(3, '0')}-${slugify(body.title)}.md`;
-      }
-
-      if (body.title !== undefined && String(body.title).trim()) task.title = String(body.title).trim();
-      if (body.instructions !== undefined) task.instructions = String(body.instructions).trim();
-      if (body.priority && ['tinggi', 'normal', 'rendah'].includes(body.priority)) task.priority = body.priority;
-      if (body.deadline !== undefined) task.deadline = body.deadline ? String(body.deadline).trim() : null;
-      if (body.leadName !== undefined) task.leadName = String(body.leadName).trim();
-      if (body.leadContact !== undefined) task.leadContact = String(body.leadContact).trim();
-      if (body.leadChannel !== undefined) task.leadChannel = String(body.leadChannel).trim();
-      if (Array.isArray(body.mediaIds)) task.mediaIds = body.mediaIds;
-      if (body.stage && ['inbox', 'in-progress', 'done', 'cancelled'].includes(body.stage)) {
-        task.stage = body.stage;
-        if (body.stage === 'done' && !task.completedAt) task.completedAt = new Date().toISOString();
-      }
-
-      task.replacedCount = (task.replacedCount || 0) + 1;
-      task.updatedAt = new Date().toISOString();
-
-      if (task.fileName !== oldFile) {
-        for (const s of ['inbox', 'in-progress', 'done', 'cancelled']) {
-          deleteFiles.push(stageRelPath(s, task.fileName));
-        }
-      }
-
-      const writeFiles = [
-        {
-          relPath: stageRelPath(task.stage, task.fileName),
-          content: renderTaskMarkdown(task, db.media || []),
-        },
-        {
-          relPath: 'KANBAN.md',
-          content: buildKanbanMarkdown(db, synced.agentFiles),
-        },
-      ];
-
-      db.activity = [
-        {
-          id: crypto.randomUUID(),
-          at: task.updatedAt,
-          actor: 'Dashboard',
-          text:
-            req.method === 'DELETE' || task.stage === 'cancelled'
-              ? `Membatalkan Tugas #${task.code} (${task.title})`
-              : `Mengganti/memperbarui Tugas #${task.code} → ${agentMeta(task.agentId).nama} [${task.stage}]`,
-        },
-        ...(db.activity || []),
-      ].slice(0, 80);
-
-      await ibxExec(PY_COMMIT_MUTATION, { db, writeFiles, deleteFiles });
-      metric('command_center.task_mutated', 1, { action: req.method === 'DELETE' ? 'cancel' : 'update', outcome: 'success' });
-
-      return send(res, 200, { ok: true, task });
-    }
-
-    // 13. Refine Task
-    const refMatch = pathname.match(/^\/api\/tasks\/([^/]+)\/refine$/);
-    if (refMatch && req.method === 'POST') {
-      const taskId = refMatch[1];
-      const body = await readJson(req);
-      const synced = await ibxExec(PY_SYNC_STATE, { defaultFolderId: GDRIVE_FOLDER_ID });
-      const db = synced.db;
-      const task = (db.tasks || []).find((t) => t.id === taskId);
-      if (!task) return send(res, 404, { error: 'Tugas tidak ditemukan.' });
-
-      const refineNote = String(body.refineNote || '').trim();
-      const hasInstUpdate = body.instructions !== undefined && String(body.instructions).trim() !== '';
-      const addMediaIds = Array.isArray(body.addMediaIds) ? body.addMediaIds : [];
-      const requeue = Boolean(body.requeueToInbox);
-
-      if (!refineNote && !hasInstUpdate && addMediaIds.length === 0) {
-        return send(res, 400, { error: 'Masukkan catatan refinement, perbarui instruksi, atau tambahkan media baru.' });
-      }
-
-      if (hasInstUpdate) task.instructions = String(body.instructions).trim();
-      if (addMediaIds.length > 0) {
-        task.mediaIds = [...new Set([...(task.mediaIds || []), ...addMediaIds])];
-      }
-
-      task.refinements = task.refinements || [];
-      const version = task.refinements.length + 1;
-      const now = new Date().toISOString();
-      task.refinements.push({
-        version,
-        at: now,
-        note: refineNote || `Instruksi dipertajam${addMediaIds.length ? ` (+${addMediaIds.length} media baru)` : ''}`,
-      });
-
-      const deleteFiles = [];
-      if (requeue && task.stage !== 'inbox') {
-        for (const s of ['in-progress', 'done', 'cancelled']) {
-          deleteFiles.push(stageRelPath(s, task.fileName));
-        }
-        task.stage = 'inbox';
-      }
-
-      task.updatedAt = now;
-      db.activity = [
-        {
-          id: crypto.randomUUID(),
-          at: now,
-          actor: 'Dashboard',
-          text: `Refine Tugas #${task.code} (Revisi v${version})${requeue ? ' → dikembalikan ke Inbox' : ''}`,
-        },
-        ...(db.activity || []),
-      ].slice(0, 80);
-
-      await ibxExec(PY_COMMIT_MUTATION, {
-        db,
-        deleteFiles,
-        writeFiles: [
-          { relPath: stageRelPath(task.stage, task.fileName), content: renderTaskMarkdown(task, db.media || []) },
-          { relPath: 'KANBAN.md', content: buildKanbanMarkdown(db, synced.agentFiles) },
-        ],
-      });
-      metric('command_center.task_mutated', 1, { action: 'refine', outcome: 'success' });
-
-      return send(res, 200, { ok: true, task });
-    }
-
-    // 14. Save & Test Google Drive Config
+    // 10. Save & Test Google Drive Config
     if (pathname === '/api/drive/config' && req.method === 'POST') {
       const body = await readJson(req);
       const sec = await ibxExec(PY_READ_SECRETS, {});
@@ -1392,7 +1089,6 @@ print('{"ok": true}')
         };
       }
 
-      // Test connection immediately
       try {
         let folderName = 'VPS-DIMSUM';
         if (drivePatch.mode === 'apps_script') {
@@ -1428,7 +1124,7 @@ print('{"ok": true}')
       }
     }
 
-    // 15. Sync Pending Staged VM Media -> Google Drive VPS-DIMSUM
+    // 11. Sync Pending Staged VM Media -> Google Drive VPS-DIMSUM
     if (pathname === '/api/drive/sync' && req.method === 'POST') {
       const [sec, synced] = await Promise.all([
         ibxExec(PY_READ_SECRETS, {}),
@@ -1440,6 +1136,7 @@ print('{"ok": true}')
       }
 
       const db = synced.db;
+      const campaignsMap = ensureAllCampaigns(db);
       const pending = (db.media || []).filter((m) => m.driveStatus !== 'synced' && m.localPath);
       let okCount = 0;
       const errors = [];
@@ -1511,14 +1208,12 @@ print('{"ok": true}')
         }
       }
 
-      // Rewrite active tasks with newly synced Google Drive links
-      const writeFiles = [];
-      for (const t of db.tasks || []) {
-        if ((t.stage === 'inbox' || t.stage === 'in-progress') && (t.mediaIds || []).length > 0) {
-          writeFiles.push({ relPath: stageRelPath(t.stage, t.fileName), content: renderTaskMarkdown(t, db.media || []) });
-        }
-      }
-      writeFiles.push({ relPath: 'KANBAN.md', content: buildKanbanMarkdown(db, synced.agentFiles) });
+      const writeFiles = MUSE_AGENTS.map((ag) => {
+        const c = campaignsMap[ag.id];
+        const m = c.mediaId ? (db.media || []).find((x) => x.id === c.mediaId) : null;
+        return { relPath: `campaigns/${ag.fileKey}.md`, content: renderCampaignMarkdown(ag, c, m) };
+      });
+      writeFiles.push({ relPath: 'KANBAN.md', content: buildKanbanMarkdown(campaignsMap, db.media || [], synced.agentFiles) });
       await ibxExec(PY_COMMIT_MUTATION, { db, writeFiles, deleteFiles: [] });
 
       return send(res, 200, { ok: true, totalPending: pending.length, synced: okCount, errors });
