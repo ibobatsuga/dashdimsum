@@ -112,9 +112,9 @@ function agentById(id) {
       id: 'all',
       code: 'ALL-4',
       nama: 'Semua Muse (Gabungan)',
-      jenis: '4 Perusahaan',
-      divisi: 'Seluruh 4 Unit',
-      peran: 'Kontrol serentak campaign seluruh 4 Muse',
+      jenis: '4 Pekerja',
+      divisi: '4 Pekerja',
+      peran: 'Pekerja · Kontrol serentak seluruh 4 Muse',
       warna: '#2d3748',
     };
   }
@@ -124,9 +124,9 @@ function agentById(id) {
       id,
       code: 'MUSE-01',
       nama: id,
-      jenis: 'Muse',
-      divisi: 'Campaign',
-      peran: '',
+      jenis: 'Pekerja',
+      divisi: 'Pekerja',
+      peran: 'Pekerja',
       warna: '#3b6fd4',
     }
   );
@@ -620,7 +620,7 @@ function renderActionCenter() {
     {
       id: 'all',
       nama: 'Semua Muse (Gabungan)',
-      peran: 'Pantau & kontrol seluruh campaign lintas 4 Muse',
+      peran: 'Pekerja · Kontrol serentak campaign 4 Muse',
       warna: '#2d3748',
       status: allSaved.status,
       ratio: `${totalDoneRep}/${totalRep}`,
@@ -688,22 +688,14 @@ function renderActionCenter() {
 function renderCampaignDetailPanel() {
   const selId = STATE.selectedAgent;
   const meta = agentById(selId);
-  const saved = getSavedCampaignFor(selId);
   const draft = getDraftFor(selId);
 
   $('p-ava').textContent = initials(meta.nama);
   $('p-ava').style.background = meta.warna || 'rgba(255,255,255,0.22)';
   $('p-name').textContent = meta.nama;
   $('p-role').textContent = meta.peran;
-  $('p-divisi').textContent = meta.divisi;
+  $('p-divisi').textContent = meta.divisi || 'Pekerja';
   $('p-code').textContent = `#${meta.code}`;
-
-  // Status Pills (Running / Pause / Stop)
-  document.querySelectorAll('[data-set-status]').forEach((btn) => {
-    const active = btn.dataset.setStatus === (saved.status || 'running');
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-pressed', String(active));
-  });
 
   // Caption textarea & counter
   const capEl = $('c-caption');
@@ -715,16 +707,13 @@ function renderCampaignDetailPanel() {
   // Image Campaign Box
   renderCampaignMediaBox(draft);
 
-  // Channels & Footer info
+  // Channels & Unsaved badge
   document.querySelectorAll('[data-chan]').forEach((btn) => {
     const on = (draft.channels || []).includes(btn.dataset.chan);
     btn.setAttribute('aria-pressed', String(on));
   });
 
   $('c-dirty-indicator').hidden = !draft.dirty;
-  $('c-saved-at').textContent = saved.updatedAt
-    ? `Terakhir diperbarui CEO: ${fmtDT(saved.updatedAt)}`
-    : `Status: ${STATUS_LABEL[saved.status || 'running']} · Sinkron tiap jam`;
 }
 
 function updateCaptionCounter() {
@@ -767,8 +756,8 @@ function resolveDraftMediaDisplay(draft) {
   return {
     hasMedia: false,
     isPending: false,
-    fileName: 'Belum ada gambar baru',
-    metaText: 'Menggunakan visual aktif Muse · Klik upload untuk ganti',
+    fileName: '',
+    metaText: '',
     previewUrl: null,
     isVideo: false,
     driveUrl: GDRIVE_FOLDER_URL,
@@ -804,6 +793,8 @@ function renderCampaignMediaBox(draft) {
     thumb.append(makePlaceholderLandscapeSvg());
   }
 
+  $('c-file-text').hidden = !info.hasMedia;
+  $('c-file-head').classList.toggle('no-file', !info.hasMedia);
   $('c-img-name').textContent = info.fileName;
   $('c-img-meta').textContent = info.metaText;
   $('btn-img-preview').disabled = !info.hasMedia;
@@ -815,12 +806,6 @@ $('btn-focus-edit').addEventListener('click', () => {
   const cap = $('c-caption');
   cap.focus();
   cap.setSelectionRange(cap.value.length, cap.value.length);
-});
-
-document.querySelectorAll('[data-set-status]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    quickSetCampaignStatus(STATE.selectedAgent, btn.dataset.setStatus, btn);
-  });
 });
 
 $('c-caption').addEventListener('input', () => {

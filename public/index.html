@@ -239,8 +239,8 @@
                 </div>
               </div>
               <div>
-                <div class="panel-col-lbl">Divisi Fokus</div>
-                <div class="panel-big" id="p-divisi">—</div>
+                <div class="panel-col-lbl">Peran</div>
+                <div class="panel-big" id="p-divisi">Pekerja</div>
               </div>
               <div>
                 <div class="panel-col-lbl">Kode Campaign</div>
@@ -257,17 +257,7 @@
             <div class="camp-editor-card">
               <div class="camp-editor-top">
                 <div class="camp-editor-title">Edit Campaign (Konten Aktif)</div>
-                <div class="camp-state-pills" role="group" aria-label="Status eksekusi campaign">
-                  <button type="button" class="state-pill" data-set-status="running" title="Jalankan pengiriman campaign">
-                    <svg class="i" style="width:12px;height:12px"><use href="#i-play"/></svg>Running
-                  </button>
-                  <button type="button" class="state-pill" data-set-status="paused" title="Tahan sementara (Hold / Pause)">
-                    <svg class="i" style="width:12px;height:12px"><use href="#i-pause"/></svg>Pause / Hold
-                  </button>
-                  <button type="button" class="state-pill" data-set-status="stopped" title="Hentikan pengiriman campaign">
-                    <svg class="i" style="width:12px;height:12px"><use href="#i-stop"/></svg>Stop
-                  </button>
-                </div>
+                <span class="camp-unsaved-badge" id="c-dirty-indicator" hidden>Draft belum disimpan</span>
               </div>
 
               <div class="camp-two-col">
@@ -284,7 +274,6 @@
                     placeholder="Belum ada caption campaign.&#10;Tulis atau edit caption untuk campaign yang sedang berjalan..."
                   ></textarea>
                   <div class="camp-sub-row">
-                    <span class="camp-unsaved-badge" id="c-dirty-indicator" hidden>Draft belum disimpan</span>
                     <span class="camp-char-count" id="c-char-count">0 / 2.200</span>
                   </div>
                 </div>
@@ -297,15 +286,15 @@
                   </div>
 
                   <div class="camp-media-row">
-                    <div class="camp-thumb-box" id="c-thumb-box" title="Klik untuk pratinjau penuh">
+                    <div class="camp-thumb-box" id="c-thumb-box" title="Klik untuk upload atau pratinjau gambar">
                       <!-- Rendered dynamically: <img>, <video>, or landscape placeholder SVG -->
                     </div>
 
                     <div class="camp-media-info">
-                      <div class="camp-file-head">
-                        <div class="camp-file-text">
-                          <div class="camp-file-name" id="c-img-name">Belum ada gambar baru</div>
-                          <div class="camp-file-meta" id="c-img-meta">Gunakan tombol di bawah untuk upload</div>
+                      <div class="camp-file-head" id="c-file-head">
+                        <div class="camp-file-text" id="c-file-text" hidden>
+                          <div class="camp-file-name" id="c-img-name"></div>
+                          <div class="camp-file-meta" id="c-img-meta"></div>
                         </div>
                         <div class="camp-icon-actions">
                           <button class="circle-white-btn" type="button" id="btn-img-preview" title="Lihat gambar / video" aria-label="Pratinjau gambar campaign">
@@ -333,21 +322,18 @@
               </div>
             </div>
 
-            <!-- Bottom Bar: Channels / Timestamp on left, Discard Edit & Save Campaign on right -->
+            <!-- Bottom Bar: Channels on left, Discard & Save Campaign on right -->
             <div class="camp-footer-bar">
-              <div class="camp-footer-meta">
-                <div class="channel-chips" id="c-channels" role="group" aria-label="Channel outreach aktif">
-                  <button type="button" class="chan-chip" data-chan="WhatsApp" aria-pressed="true">WhatsApp</button>
-                  <button type="button" class="chan-chip" data-chan="Email" aria-pressed="true">Email</button>
-                  <button type="button" class="chan-chip" data-chan="Instagram" aria-pressed="true">Instagram</button>
-                </div>
-                <span class="camp-saved-at" id="c-saved-at">Tersinkron dengan vps-dimsum</span>
+              <div class="channel-chips" id="c-channels" role="group" aria-label="Channel outreach aktif">
+                <button type="button" class="chan-chip" data-chan="WhatsApp" aria-pressed="true">WhatsApp</button>
+                <button type="button" class="chan-chip" data-chan="Email" aria-pressed="true">Email</button>
+                <button type="button" class="chan-chip" data-chan="Instagram" aria-pressed="true">Instagram</button>
               </div>
 
               <div class="camp-footer-btns">
                 <button class="btn-camp-discard" type="button" id="btn-camp-discard">
                   <svg class="i" style="width:15px;height:15px"><use href="#i-x"/></svg>
-                  <span>Discard Edit</span>
+                  <span>Discard</span>
                 </button>
                 <button class="btn-camp-save" type="button" id="btn-camp-save">
                   <svg class="i" style="width:16px;height:16px"><use href="#i-check"/></svg>

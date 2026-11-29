@@ -1033,16 +1033,16 @@ h3 {
 
 .panel-head {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.95fr) auto;
-  gap: 16px;
-  align-items: end;
+  grid-template-columns: minmax(0, 1.45fr) minmax(90px, 0.65fr) auto;
+  gap: 18px;
+  align-items: start;
   padding-bottom: 4px;
 }
 
 .panel-col-lbl {
   font-size: 0.75rem;
   color: rgba(255, 255, 255, 0.84);
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .panel-who {
@@ -1066,15 +1066,17 @@ h3 {
 }
 
 .panel-big {
-  font: 700 1.375rem/1.2 var(--font-head);
+  font: 700 1.375rem/1.25 var(--font-head);
   letter-spacing: -0.02em;
+  padding-top: 4px;
 }
 
 .panel-code-wrap {
   display: flex;
   align-items: center;
   gap: 12px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  padding-top: 2px;
 }
 
 .btn-outline-white {
@@ -1163,14 +1165,21 @@ h3 {
 
 .camp-two-col {
   display: grid;
-  grid-template-columns: minmax(0, 1.28fr) minmax(270px, 1fr);
-  gap: 20px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 1fr);
+  gap: 22px;
+  align-items: stretch;
+}
+
+.camp-col-left {
+  display: flex;
+  flex-direction: column;
 }
 
 .camp-col-right {
   border-left: 1px solid rgba(255, 255, 255, 0.22);
   padding: 4px 4px 4px 22px;
+  display: flex;
+  flex-direction: column;
 }
 
 .camp-field-lbl {
@@ -1185,7 +1194,8 @@ h3 {
 
 .camp-textarea {
   width: 100%;
-  min-height: 112px;
+  height: 106px;
+  min-height: 106px;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.48);
   background: rgba(12, 28, 70, 0.24);
@@ -1194,7 +1204,7 @@ h3 {
   padding: 12px 14px;
   font-size: 0.84375rem;
   line-height: 1.55;
-  resize: vertical;
+  resize: none;
 }
 
 .camp-textarea::placeholder {
@@ -1235,14 +1245,15 @@ h3 {
 /* Right Box: Image Campaign */
 .camp-media-row {
   display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
+  grid-template-columns: 106px minmax(0, 1fr);
   gap: 14px;
   align-items: center;
+  min-height: 106px;
 }
 
 .camp-thumb-box {
-  width: 112px;
-  height: 94px;
+  width: 106px;
+  height: 106px;
   border-radius: 14px;
   border: 1px solid rgba(255, 255, 255, 0.48);
   background: rgba(255, 255, 255, 0.16);
@@ -1262,20 +1273,28 @@ h3 {
 }
 
 .camp-thumb-placeholder {
-  width: 58px;
-  height: 46px;
+  width: 54px;
+  height: 44px;
   color: rgba(255, 255, 255, 0.72);
 }
 
 .camp-media-info {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
 }
 
 .camp-file-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.camp-file-head.no-file {
+  justify-content: flex-end;
 }
 
 .camp-file-text {
@@ -1329,7 +1348,7 @@ h3 {
 
 .btn-upload-pill {
   width: 100%;
-  margin-top: 11px;
+  margin-top: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1341,6 +1360,7 @@ h3 {
   color: #ffffff;
   font-size: 0.8125rem;
   font-weight: 600;
+  white-space: nowrap;
   transition: background-color 140ms ease, color 140ms ease;
 }
 
