@@ -246,6 +246,8 @@ if "media" not in db or not isinstance(db["media"], list):
     db["media"] = []
 if "activity" not in db or not isinstance(db["activity"], list):
     db["activity"] = []
+if "gatewayEvents" not in db or not isinstance(db["gatewayEvents"], list):
+    db["gatewayEvents"] = []
 
 try:
     with open(SEC_FILE, "r", encoding="utf-8") as f:
@@ -255,6 +257,50 @@ except Exception:
     with open(SEC_FILE, "w", encoding="utf-8") as f:
         json.dump(sec, f, indent=2)
     os.chmod(SEC_FILE, 0o600)
+
+if not sec.get("ivoWebhookSecret"):
+    sec["ivoWebhookSecret"] = "whsec_ivo_" + uuid.uuid4().hex
+    tmp_sec = SEC_FILE + ".tmp"
+    with open(tmp_sec, "w", encoding="utf-8") as f:
+        json.dump(sec, f, indent=2)
+    os.replace(tmp_sec, SEC_FILE)
+    os.chmod(SEC_FILE, 0o600)
+
+# Snapshot IVO Gateway (127.0.0.1:18610) in the same single VM call
+import urllib.request
+gw = {"reachable": False, "combos": [], "accounts": [], "keys": [], "tasks": [], "requests": [], "threads": []}
+env_map = {}
+env_file = "/data/ivo-gateway/.env"
+if os.path.isfile(env_file):
+    with open(env_file, "r", encoding="utf-8", errors="replace") as ef:
+        for ln in ef:
+            ln = ln.strip()
+            if ln and not ln.startswith("#") and "=" in ln:
+                k, _, v = ln.partition("=")
+                env_map[k.strip()] = v.strip().strip('"').strip("'")
+
+adm_key = env_map.get("MUSE2API_ADMIN_KEY") or env_map.get("MUSE2API_API_KEY") or ""
+def gw_get(path):
+    req = urllib.request.Request(
+        "http://127.0.0.1:18610" + path,
+        headers={"Authorization": f"Bearer {adm_key}"} if adm_key else {},
+    )
+    with urllib.request.urlopen(req, timeout=4.0) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+try:
+    gw["health"] = gw_get("/healthz")
+    gw["status"] = gw_get("/admin/status")
+    gw["stats"] = gw_get("/admin/stats?window=24h")
+    gw["combos"] = gw_get("/admin/combos").get("data", [])
+    gw["accounts"] = gw_get("/admin/accounts").get("data", [])
+    gw["keys"] = gw_get("/admin/keys").get("data", [])
+    gw["tasks"] = gw_get("/admin/tasks?limit=40").get("data", [])
+    gw["requests"] = gw_get("/admin/requests?limit=60&hide_polls=true").get("data", [])
+    gw["threads"] = gw_get("/admin/threads").get("data", [])
+    gw["reachable"] = True
+except Exception as gw_err:
+    gw["error"] = str(gw_err)[:240]
 
 agent_files = {}
 ag_dir = os.path.join(WS, "agents")
@@ -322,7 +368,8 @@ print(json.dumps({
     "results": scan_outputs("results"),
     "reports": scan_outputs("reports"),
     "kanbanMd": kanban_md,
-    "disk": disk
+    "disk": disk,
+    "gateway": gw
 }))
 `;
 
@@ -373,6 +420,8 @@ if INPUT.get("patch"):
     p = INPUT["patch"]
     if "passwordHash" in p:
         sec["passwordHash"] = p["passwordHash"]
+    if "ivoWebhookSecret" in p:
+        sec["ivoWebhookSecret"] = p["ivoWebhookSecret"]
     if "drive" in p:
         d = sec.setdefault("drive", {})
         for k, v in p["drive"].items():
@@ -382,7 +431,66 @@ if INPUT.get("patch"):
         json.dump(sec, f, indent=2)
     os.replace(tmp, SEC_FILE)
     os.chmod(SEC_FILE, 0o600)
+elif not sec.get("ivoWebhookSecret"):
+    sec["ivoWebhookSecret"] = "whsec_ivo_" + uuid.uuid4().hex
+    tmp = SEC_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(sec, f, indent=2)
+    os.replace(tmp, SEC_FILE)
+    os.chmod(SEC_FILE, 0o600)
 print(json.dumps(sec))
+`;
+
+const PY_GATEWAY_ACTION = `
+import os, json, urllib.request, urllib.error, urllib.parse
+
+env_map = {}
+env_file = "/data/ivo-gateway/.env"
+if os.path.isfile(env_file):
+    with open(env_file, "r", encoding="utf-8", errors="replace") as ef:
+        for ln in ef:
+            ln = ln.strip()
+            if ln and not ln.startswith("#") and "=" in ln:
+                k, _, v = ln.partition("=")
+                env_map[k.strip()] = v.strip().strip('"').strip("'")
+
+adm_key = env_map.get("MUSE2API_ADMIN_KEY") or env_map.get("MUSE2API_API_KEY") or ""
+api_key = env_map.get("MUSE2API_API_KEY") or adm_key
+vault_file = "/data/ivo-gateway/data/.initial_ivo_keys.json"
+if os.path.isfile(vault_file):
+    try:
+        vmap = json.loads(open(vault_file, "r", encoding="utf-8").read())
+        if vmap.get("dashdimsum-dashboard"):
+            api_key = vmap["dashdimsum-dashboard"]
+    except Exception:
+        pass
+
+method = INPUT.get("method", "GET")
+path = INPUT.get("path", "/admin/status")
+use_api_key = bool(INPUT.get("useApiKey", False))
+token = api_key if use_api_key else adm_key
+body = INPUT.get("body")
+
+headers = {"Authorization": f"Bearer {token}"}
+data_bytes = None
+if body is not None:
+    headers["Content-Type"] = "application/json; charset=utf-8"
+    data_bytes = json.dumps(body, ensure_ascii=False).encode("utf-8")
+
+req = urllib.request.Request("http://127.0.0.1:18610" + path, data=data_bytes, headers=headers, method=method)
+try:
+    with urllib.request.urlopen(req, timeout=float(INPUT.get("timeout", 45))) as resp:
+        raw = resp.read().decode("utf-8")
+        print(json.dumps({"ok": True, "status": resp.status, "data": json.loads(raw) if raw else {}}))
+except urllib.error.HTTPError as he:
+    raw = he.read().decode("utf-8", errors="replace")
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        parsed = {"error": {"message": raw[:400]}}
+    print(json.dumps({"ok": False, "status": he.code, "data": parsed}))
+except Exception as ex:
+    print(json.dumps({"ok": False, "status": 502, "data": {"error": {"message": str(ex)}}}))
 `;
 
 // ---------------- Campaign Markdown & Kanban Generators ----------------
@@ -705,6 +813,91 @@ export default async function handler(req, res) {
       return send(res, 200, { ok: true }, { 'Set-Cookie': 'dcc_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax' });
     }
 
+    // 3b. IVO Gateway Signed Webhook Receiver (REQ-WHK-06 — public endpoint verified via X-Muse-Signature HMAC-SHA256)
+    if (pathname === '/api/hooks/ivo-gateway' && req.method === 'POST') {
+      const rawBuf = await readRawBuffer(req, 1024 * 1024);
+      const sigHeader = String(req.headers['x-muse-signature'] || '').trim();
+      const sec = await ibxExec(PY_READ_SECRETS, {});
+      const expectedSecret = process.env.IVO_WEBHOOK_SECRET || sec.ivoWebhookSecret || '';
+
+      if (!expectedSecret || !sigHeader.startsWith('sha256=')) {
+        metric('ivo_gateway.webhook_received', 1, { event: 'unknown', outcome: 'missing_signature' });
+        return send(res, 401, { ok: false, error: 'Missing X-Muse-Signature header' });
+      }
+      const expectedHex = crypto.createHmac('sha256', expectedSecret).update(rawBuf).digest('hex');
+      const providedHex = sigHeader.slice(7);
+      let validSig = false;
+      try {
+        validSig =
+          providedHex.length === expectedHex.length &&
+          crypto.timingSafeEqual(Buffer.from(providedHex, 'utf8'), Buffer.from(expectedHex, 'utf8'));
+      } catch {
+        validSig = false;
+      }
+      if (!validSig) {
+        metric('ivo_gateway.webhook_received', 1, { event: 'unknown', outcome: 'invalid_signature' });
+        return send(res, 401, { ok: false, error: 'Invalid X-Muse-Signature' });
+      }
+
+      const payload = JSON.parse(rawBuf.toString('utf8') || '{}');
+      const eventName = String(payload.event || 'task.updated');
+      const taskObj = payload.task || {};
+      const nowIso = new Date().toISOString();
+
+      const synced = await ibxExec(PY_SYNC_STATE, { defaultFolderId: GDRIVE_FOLDER_ID });
+      const db = synced.db;
+      ensureAllCampaigns(db);
+
+      const evRecord = {
+        id: crypto.randomUUID(),
+        event: eventName,
+        taskId: taskObj.id || null,
+        model: taskObj.model || null,
+        kind: taskObj.kind || null,
+        status: taskObj.status || null,
+        text: taskObj.text ? String(taskObj.text).slice(0, 1500) : null,
+        url: taskObj.url || null,
+        threadUrl: taskObj.thread_url || null,
+        receivedAt: nowIso,
+      };
+      db.gatewayEvents = [evRecord, ...(db.gatewayEvents || []).filter((e) => e.taskId !== evRecord.taskId || e.event !== evRecord.event)].slice(0, 60);
+      db.activity = [
+        {
+          id: crypto.randomUUID(),
+          at: nowIso,
+          actor: 'IVO Gateway',
+          text: `Webhook ${eventName}: ${evRecord.model || evRecord.kind || 'task'} (${evRecord.taskId || '-'}) → ${String(evRecord.status || '').toUpperCase()}`,
+        },
+        ...(db.activity || []),
+      ].slice(0, 80);
+
+      const writeFiles = [];
+      if (taskObj.status === 'succeeded' && (taskObj.text || taskObj.url)) {
+        const safeModel = String(taskObj.model || 'muse').replace(/[^a-zA-Z0-9_-]/g, '_');
+        const safeId = String(taskObj.id || Date.now()).replace(/[^a-zA-Z0-9_-]/g, '_');
+        writeFiles.push({
+          relPath: `results/GATEWAY_${safeModel}_${safeId}.md`,
+          content: [
+            `# Hasil Tugas IVO Gateway — ${taskObj.model || taskObj.kind}`,
+            '',
+            `- **Task ID:** \`${taskObj.id}\``,
+            `- **Event Webhook:** \`${eventName}\` (${fmtWIB(nowIso)})`,
+            ...(taskObj.thread_url ? [`- **Thread Muse:** ${taskObj.thread_url}`] : []),
+            ...(taskObj.url ? [`- **Media URL:** ${taskObj.url}`] : []),
+            '',
+            '## Output',
+            '',
+            taskObj.text || `(Media: ${taskObj.url})`,
+            '',
+          ].join('\n'),
+        });
+      }
+
+      await ibxExec(PY_COMMIT_MUTATION, { db, writeFiles, deleteFiles: [] });
+      metric('ivo_gateway.webhook_received', 1, { event: eventName, outcome: 'success' });
+      return send(res, 200, { ok: true, received: evRecord.id });
+    }
+
     if (!isAuthenticated(req)) {
       return send(res, 401, { error: 'Sesi berakhir. Silakan login kembali.' });
     }
@@ -716,7 +909,7 @@ export default async function handler(req, res) {
         ibxExec(PY_SYNC_STATE, { defaultFolderId: GDRIVE_FOLDER_ID }),
       ]);
 
-      const { db, secretsMeta, agentFiles, results, reports, kanbanMd, disk } = synced;
+      const { db, secretsMeta, agentFiles, results, reports, kanbanMd, disk, gateway } = synced;
       const campaignsMap = ensureAllCampaigns(db);
       const mediaWithPreview = (db.media || []).map((m) => ({
         ...m,
@@ -778,6 +971,11 @@ export default async function handler(req, res) {
           state: vmStatus?.state || 'running',
           workspaceDir: WORKSPACE_DIR,
           disk,
+        },
+        gateway: {
+          ...(gateway || { reachable: false }),
+          webhookEndpoint: `https://${req.headers.host || 'dashdimsum.vercel.app'}/api/hooks/ivo-gateway`,
+          events: (db.gatewayEvents || []).slice(0, 40),
         },
       });
     }
@@ -1218,6 +1416,129 @@ print('{"ok": true}')
       await ibxExec(PY_COMMIT_MUTATION, { db, writeFiles, deleteFiles: [] });
 
       return send(res, 200, { ok: true, totalPending: pending.length, synced: okCount, errors });
+    }
+
+    // 12. IVO Gateway Admin & Task Actions Proxy (Combos, Accounts+LaneTuner, Leader Keys, Tasks+Webhook, Audit, Brand Chat)
+    if (pathname === '/api/gateway/action' && req.method === 'POST') {
+      const startedGw = performance.now();
+      const body = await readJson(req);
+      const act = String(body.action || '').trim();
+      let gwReq = null;
+
+      if (act === 'combo_save') {
+        const id = body.id ? String(body.id) : '';
+        gwReq = {
+          method: id ? 'PATCH' : 'POST',
+          path: id ? `/admin/combos/${encodeURIComponent(id)}` : '/admin/combos',
+          body: {
+            name: body.name,
+            account_ids: body.account_ids,
+            strategy: body.strategy || 'affinity',
+            kind: body.kind || 'chat',
+            allow_fusion: Boolean(body.allow_fusion),
+          },
+        };
+      } else if (act === 'combo_delete') {
+        gwReq = { method: 'DELETE', path: `/admin/combos/${encodeURIComponent(String(body.id || ''))}` };
+      } else if (act === 'account_save') {
+        const id = body.id ? String(body.id) : '';
+        let parsedCookies = body.cookies;
+        if (typeof parsedCookies === 'string') {
+          const s = parsedCookies.trim();
+          if (s.startsWith('[') || s.startsWith('{')) {
+            try { parsedCookies = JSON.parse(s); } catch {}
+          }
+        }
+        gwReq = {
+          method: id ? 'PATCH' : 'POST',
+          path: id ? `/admin/accounts/${encodeURIComponent(id)}` : '/admin/accounts',
+          body: {
+            label: body.label,
+            enabled: body.enabled !== undefined ? Boolean(body.enabled) : true,
+            ...(parsedCookies !== undefined && parsedCookies !== '' ? { cookies: parsedCookies } : {}),
+          },
+        };
+      } else if (act === 'account_action') {
+        const id = encodeURIComponent(String(body.id || ''));
+        const op = String(body.op || '');
+        if (op === 'quota') gwReq = { method: 'GET', path: `/admin/accounts/${id}/quota?refresh=true` };
+        else if (op === 'delete') gwReq = { method: 'DELETE', path: `/admin/accounts/${id}` };
+        else if (op === 'renew' || op === 'reset') gwReq = { method: 'POST', path: `/admin/accounts/${id}/${op}` };
+      } else if (act === 'key_save') {
+        const id = body.id ? String(body.id) : '';
+        gwReq = {
+          method: id ? 'PATCH' : 'POST',
+          path: id ? `/admin/keys/${encodeURIComponent(id)}` : '/admin/keys',
+          body: {
+            ...(body.name !== undefined ? { name: body.name } : {}),
+            ...(body.note !== undefined ? { note: body.note } : {}),
+            ...(body.revoked !== undefined ? { revoked: Boolean(body.revoked) } : {}),
+            ...(Array.isArray(body.allow) ? { allow: body.allow } : {}),
+          },
+        };
+      } else if (act === 'key_delete') {
+        gwReq = { method: 'DELETE', path: `/admin/keys/${encodeURIComponent(String(body.id || ''))}` };
+      } else if (act === 'submit_task') {
+        const sec = await ibxExec(PY_READ_SECRETS, {});
+        const proto = (req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
+        const host = req.headers.host || 'dashdimsum.vercel.app';
+        const defaultHookUrl = `${proto}://${host}/api/hooks/ivo-gateway`;
+        gwReq = {
+          method: 'POST',
+          path: '/v1/tasks',
+          useApiKey: true,
+          body: {
+            model: body.model || 'admin-dj',
+            prompt: String(body.prompt || ''),
+            user: body.user || 'ceo-dashboard',
+            new_chat: Boolean(body.new_chat),
+            webhook_url: body.webhook_url || defaultHookUrl,
+            webhook_secret: process.env.IVO_WEBHOOK_SECRET || sec.ivoWebhookSecret || '',
+            ...(body.idempotency_key ? { idempotency_key: String(body.idempotency_key).trim() } : {}),
+            ...(body.size ? { size: body.size } : {}),
+            ...(body.duration ? { duration: Number(body.duration) } : {}),
+          },
+        };
+      } else if (act === 'cancel_task') {
+        gwReq = {
+          method: 'DELETE',
+          path: `/v1/tasks/${encodeURIComponent(String(body.id || ''))}`,
+          useApiKey: true,
+        };
+      } else if (act === 'chat_brand') {
+        gwReq = {
+          method: 'POST',
+          path: '/v1/chat/completions',
+          useApiKey: true,
+          timeout: 180,
+          body: {
+            model: body.model || 'admin-dj',
+            user: body.user || 'ceo-dashboard',
+            stream: false,
+            messages: [{ role: 'user', content: String(body.prompt || '') }],
+          },
+        };
+      } else if (act === 'filter_requests') {
+        const p = new URLSearchParams({ limit: '80', hide_polls: body.hide_polls === false ? 'false' : 'true' });
+        if (body.key_id) p.set('key_id', String(body.key_id));
+        if (body.combo) p.set('combo', String(body.combo));
+        if (body.status) p.set('status', String(body.status));
+        if (body.denied !== undefined) p.set('denied', String(Boolean(body.denied)));
+        gwReq = { method: 'GET', path: `/admin/requests?${p.toString()}` };
+      } else {
+        return send(res, 400, { error: `Aksi gateway tidak dikenal: ${act}` });
+      }
+
+      const out = await ibxExec(PY_GATEWAY_ACTION, gwReq);
+      const outcome = out?.ok ? 'success' : 'error';
+      metric('ivo_gateway.proxy_action', 1, { action: act, outcome });
+      metric('ivo_gateway.proxy_duration_ms', Math.round(performance.now() - startedGw), { action: act, outcome });
+
+      if (!out?.ok) {
+        const errMsg = out?.data?.error?.message || out?.data?.message || `IVO Gateway HTTP ${out?.status || 502}`;
+        return send(res, out?.status || 502, { ok: false, error: errMsg, code: out?.data?.error?.code });
+      }
+      return send(res, 200, { ok: true, result: out.data });
     }
 
     return send(res, 404, { error: 'Endpoint tidak ditemukan' });

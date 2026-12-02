@@ -50,6 +50,8 @@ const STATE = {
   activity: [],
   drive: null,
   vm: null,
+  gateway: null,
+  gwTab: 'combos',
   selectedAgent: 'admindj',
   acTab: 'all',
   currentView: 'overview',
@@ -317,6 +319,7 @@ const VIEW_TITLES = {
   media: 'Pustaka Media & Google Drive VPS-DIMSUM',
   laporan: 'Hasil Outreach & Laporan Muse',
   tim: 'Direktori 4 Muse (vps-dimsum)',
+  gateway: 'IVO Gateway — Meja Tengah IVO',
 };
 
 function switchView(view) {
@@ -434,6 +437,7 @@ function renderAll() {
   renderMediaLibrary();
   renderOutputsAndLogs();
   renderTeamDirectory();
+  renderGateway();
 }
 
 // ---------------- Overview Rendering ----------------
@@ -1509,6 +1513,628 @@ $('form-drive').addEventListener('submit', async (e) => {
     toast('Google Drive VPS-DIMSUM berhasil terhubung!');
   } catch (err) {
     setMsg(msg, err.message, 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ---------------- IVO Gateway Unified View ----------------
+
+const GW_PANES = ['combos', 'accounts', 'keys', 'tasks', 'requests', 'chat'];
+
+function switchGatewayTab(tab) {
+  STATE.gwTab = GW_PANES.includes(tab) ? tab : 'combos';
+  GW_PANES.forEach((p) => {
+    const node = $(`gwp-${p}`);
+    if (node) node.hidden = p !== STATE.gwTab;
+  });
+  document.querySelectorAll('[data-gwtab]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.gwtab === STATE.gwTab));
+  });
+}
+
+document.querySelectorAll('[data-gwtab]').forEach((b) => {
+  b.addEventListener('click', () => switchGatewayTab(b.dataset.gwtab));
+});
+
+async function gwAction(action, payload = {}) {
+  return api('/api/gateway/action', {
+    method: 'POST',
+    json: { action, ...payload },
+  });
+}
+
+function openGatewayModal(title, renderBodyFn, buttons) {
+  $('mgw-heading').textContent = title;
+  const body = $('mgw-body');
+  const foot = $('mgw-foot');
+  body.replaceChildren();
+  foot.replaceChildren();
+  setMsg($('mgw-msg'), '');
+  renderBodyFn(body);
+  buttons.forEach((btnCfg) => {
+    const b = el('button', `btn ${btnCfg.cls || 'btn-ghost'}`, btnCfg.label);
+    b.type = 'button';
+    b.addEventListener('click', async () => {
+      if (btnCfg.onClick) {
+        b.disabled = true;
+        try {
+          const ok = await btnCfg.onClick();
+          if (ok !== false) closeModals();
+        } catch (err) {
+          setMsg($('mgw-msg'), err.message, 'err');
+        } finally {
+          b.disabled = false;
+        }
+      } else {
+        closeModals();
+      }
+    });
+    foot.append(b);
+  });
+  openModal('modal-gw');
+}
+
+function renderGateway() {
+  const gw = STATE.gateway || { reachable: false };
+  const st = gw.status || {};
+  const stats = gw.stats || {};
+  const lanes = st.lanes || {};
+  const combos = gw.combos || [];
+  const accounts = gw.accounts || [];
+  const keys = gw.keys || [];
+  const tasks = gw.tasks || [];
+  const requests = gw.requests || [];
+  const events = gw.events || [];
+
+  // KPI cards
+  const kpiBox = $('gw-kpis');
+  if (kpiBox) {
+    const kpiData = [
+      {
+        title: 'Status IVO Gateway',
+        val: gw.reachable ? 'ONLINE' : 'OFFLINE',
+        sub: gw.reachable ? `v${st.version || '0.5.0'} · driver ${st.driver?.driver || 'browser'}` : (gw.error || 'Menunggu systemd service'),
+      },
+      {
+        title: '4 Brand Combos',
+        val: `${combos.length} Combo`,
+        sub: `${accounts.filter((a) => a.has_cookies).length}/${accounts.length} akun ber-cookie`,
+      },
+      {
+        title: `LaneTuner (${lanes.mode || 'auto'})`,
+        val: `Max ${lanes.max_lanes || 4} lane`,
+        sub: `RAM bebas ${lanes.free_ram_mb ?? '—'} MB${lanes.emergency_low_ram ? ' · GUARD AKTIF' : ''}`,
+      },
+      {
+        title: 'Trafik & Keys (24j)',
+        val: `${stats.total ?? 0} req`,
+        sub: `${keys.filter((k) => !k.revoked).length} API key aktif · ${stats.errors ?? 0} error`,
+      },
+    ];
+    kpiBox.replaceChildren(
+      ...kpiData.map((d) => {
+        const c = el('div', 'card');
+        c.append(el('div', 'muted small', d.title), el('div', 'gw-kpi-val', d.val), el('div', 'muted small', d.sub));
+        return c;
+      })
+    );
+  }
+
+  // Combos
+  const combosBox = $('gw-combos-list');
+  if (combosBox) {
+    combosBox.replaceChildren(
+      ...(combos.length
+        ? combos.map((c) => {
+            const card = el('div', 'card');
+            const head = el('div');
+            head.style.display = 'flex';
+            head.style.justifyContent = 'space-between';
+            head.style.alignItems = 'center';
+            head.style.gap = '8px';
+            head.append(el('strong', null, c.name), el('span', 'chip c-running', `${c.strategy} · ${c.kind}`));
+            card.append(head);
+
+            if (c.warning) {
+              card.append(el('div', 'gw-warn-box', c.warning));
+            }
+
+            const pct = c.weekly_used_pct != null ? Math.min(100, Number(c.weekly_used_pct)) : 0;
+            const qbar = el('div', 'gw-qbar');
+            const fill = el('span');
+            fill.style.width = `${pct || 6}%`;
+            qbar.append(fill);
+            card.append(
+              qbar,
+              el('div', 'muted small', `Kuota mingguan: ${c.weekly_used_pct != null ? c.weekly_used_pct + '%' : 'Belum dicek'} · ${c.requests_24h || 0} req (24j)`)
+            );
+
+            const memWrap = el('div');
+            memWrap.style.display = 'flex';
+            memWrap.style.flexWrap = 'wrap';
+            memWrap.style.gap = '6px';
+            memWrap.style.marginTop = '10px';
+            (c.members || []).forEach((m) => {
+              memWrap.append(
+                el('span', `chip ${m.has_cookies ? 'c-done' : 'c-paused'}`, `${m.label} (${m.has_cookies ? 'Cookie OK' : 'Placeholder'})`)
+              );
+            });
+            card.append(memWrap);
+
+            const acts = el('div', 'task-actions');
+            acts.style.marginTop = '12px';
+            const bEdit = el('button', 'btn btn-sm btn-ghost', 'Edit Combo');
+            bEdit.type = 'button';
+            bEdit.onclick = () => openGwComboModal(c, accounts);
+            const bDel = el('button', 'btn btn-sm btn-ghost', 'Hapus');
+            bDel.type = 'button';
+            bDel.onclick = async () => {
+              await gwAction('combo_delete', { id: c.id });
+              await refreshState(true);
+              toast(`Combo ${c.name} dihapus`);
+            };
+            acts.append(bEdit, bDel);
+            card.append(acts);
+            return card;
+          })
+        : [el('p', 'muted small', 'Belum ada Brand Combo di IVO Gateway.')])
+    );
+  }
+
+  // Accounts & LaneTuner
+  const accBox = $('gw-accounts-list');
+  if (accBox) {
+    accBox.replaceChildren(
+      ...(accounts.length
+        ? accounts.map((a) => {
+            const card = el('div', 'card');
+            const head = el('div');
+            head.style.display = 'flex';
+            head.style.justifyContent = 'space-between';
+            head.style.alignItems = 'center';
+            head.append(el('strong', null, a.label || a.id), el('span', `chip ${a.enabled && a.status === 'active' ? 'c-done' : 'c-paused'}`, a.enabled ? a.status : 'disabled'));
+            card.append(head, el('div', 'gw-mono muted', a.id));
+
+            const chips = el('div');
+            chips.style.display = 'flex';
+            chips.style.flexWrap = 'wrap';
+            chips.style.gap = '6px';
+            chips.style.marginTop = '10px';
+            chips.append(
+              el('span', 'chip c-in-progress', `Cap: ${a.cap} (${a.auto ? 'auto' : 'manual'})`),
+              el('span', 'chip', `Busy: ${a.busy} · Queued: ${a.queued} · Creating: ${a.creating}`),
+              el('span', `chip ${a.has_cookies ? 'c-done' : 'c-paused'}`, a.has_cookies ? 'Cookie Terpasang' : 'Belum Cookie'),
+              el('span', `chip ${a.vm_reachable ? 'c-done' : 'c-stopped'}`, a.vm_reachable ? 'VM Reachable' : 'VM Blocked')
+            );
+            card.append(chips);
+
+            if (a.lanes?.warm_reduced) {
+              card.append(el('div', 'gw-warn-box', 'Cap = 1 lane: manfaat warm thread berkurang sementara.'));
+            }
+            if (a.last_error) {
+              card.append(el('div', 'gw-warn-box gw-mono', a.last_error));
+            }
+
+            const acts = el('div', 'task-actions');
+            acts.style.marginTop = '12px';
+            const bCookie = el('button', 'btn btn-sm btn-blue', 'Update Cookie');
+            bCookie.type = 'button';
+            bCookie.onclick = () => openGwAccountModal(a);
+            const bQuota = el('button', 'btn btn-sm btn-ghost', 'Cek Kuota');
+            bQuota.type = 'button';
+            bQuota.onclick = async () => {
+              await gwAction('account_action', { id: a.id, op: 'quota' });
+              await refreshState(true);
+              toast(`Kuota ${a.label || a.id} diperbarui`);
+            };
+            const bReset = el('button', 'btn btn-sm btn-ghost', 'Reset');
+            bReset.type = 'button';
+            bReset.onclick = async () => {
+              await gwAction('account_action', { id: a.id, op: 'reset' });
+              await refreshState(true);
+              toast(`Akun ${a.label || a.id} di-reset`);
+            };
+            acts.append(bCookie, bQuota, bReset);
+            card.append(acts);
+            return card;
+          })
+        : [el('p', 'muted small', 'Belum ada akun muse.ai.')])
+    );
+  }
+
+  // API Keys
+  const keysBody = $('gw-keys-tbody');
+  if (keysBody) {
+    keysBody.replaceChildren(
+      ...(keys.length
+        ? keys.map((k) => {
+            const tr = document.createElement('tr');
+            const tdName = el('td');
+            tdName.append(el('strong', null, k.name), k.note ? el('div', 'muted small', k.note) : '');
+            const tdPref = el('td', 'gw-mono', `${k.prefix}…`);
+            const tdAllow = el('td');
+            if (Array.isArray(k.allow) && k.allow.length) {
+              k.allow.forEach((m) => tdAllow.append(el('span', 'chip c-in-progress', m), ' '));
+            } else {
+              tdAllow.append(el('span', 'chip c-done', 'Semua Combo & Model'));
+            }
+            const tdStatus = el('td');
+            tdStatus.append(el('span', `chip ${k.revoked ? 'c-stopped' : 'c-done'}`, k.revoked ? 'Revoked' : 'Active'));
+            const tdReq = el('td', null, String(k.usage?.requests_24h || 0));
+            const tdErr = el('td', null, String(k.usage?.errors_24h || 0));
+            const tdAct = el('td');
+            const rowAct = el('div');
+            rowAct.style.display = 'flex';
+            rowAct.style.gap = '6px';
+            const bAllow = el('button', 'btn btn-sm btn-ghost', 'Atur Allow');
+            bAllow.type = 'button';
+            bAllow.onclick = () => openGwKeyModal(k);
+            const bRev = el('button', 'btn btn-sm btn-ghost', k.revoked ? 'Pulihkan' : 'Revoke');
+            bRev.type = 'button';
+            bRev.onclick = async () => {
+              await gwAction('key_save', { id: k.id, revoked: !k.revoked });
+              await refreshState(true);
+              toast(`Key ${k.name} ${k.revoked ? 'dipulihkan' : 'di-revoke'}`);
+            };
+            rowAct.append(bAllow, bRev);
+            tdAct.append(rowAct);
+            tr.append(tdName, tdPref, tdAllow, tdStatus, tdReq, tdErr, tdAct);
+            return tr;
+          })
+        : [el('tr', null, '')])
+    );
+  }
+
+  // Tasks & Webhook Events + Dropdowns
+  const modelOptions = [
+    ...combos.map((c) => c.name),
+    'muse-spark-1.3',
+    'muse-chat',
+    'muse-image',
+    'muse-video',
+  ];
+  const uniqueOpts = [...new Set(modelOptions)];
+  ['gwt-model', 'gwc-model'].forEach((selId) => {
+    const sel = $(selId);
+    if (!sel) return;
+    const prev = sel.value;
+    sel.replaceChildren(...uniqueOpts.map((m) => new Option(m, m)));
+    if (prev && uniqueOpts.includes(prev)) sel.value = prev;
+  });
+
+  if ($('gwt-hook-info') && gw.webhookEndpoint) {
+    $('gwt-hook-info').textContent = `Webhook HMAC-SHA256 otomatis dikirim ke ${gw.webhookEndpoint}`;
+  }
+
+  const tasksBody = $('gw-tasks-tbody');
+  if (tasksBody) {
+    tasksBody.replaceChildren(
+      ...tasks.map((t) => {
+        const tr = document.createElement('tr');
+        const tdId = el('td', 'gw-mono', t.id);
+        const tdMod = el('td');
+        tdMod.append(el('strong', null, t.model || '-'));
+        const tdKind = el('td', null, t.kind || '-');
+        const tdSt = el('td');
+        tdSt.append(el('span', `chip ${t.status === 'succeeded' ? 'c-done' : t.status === 'failed' ? 'c-stopped' : 'c-in-progress'}`, t.status));
+        const tdWh = el('td');
+        tdWh.append(
+          t.webhook_url
+            ? el('span', `chip ${t.webhook_status === 'delivered' ? 'c-done' : t.webhook_status === 'failed' ? 'c-stopped' : 'c-paused'}`, t.webhook_status || 'pending')
+            : el('span', 'muted', '—')
+        );
+        const tdDur = el('td', null, t.duration_sec != null ? `${t.duration_sec}s` : '—');
+        const tdOut = el('td');
+        if (t.thread_url) {
+          const a = el('a', null, 'Thread');
+          a.href = t.thread_url;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          tdOut.append(a);
+        } else if (t.url) {
+          const a = el('a', null, 'Media');
+          a.href = t.url;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          tdOut.append(a);
+        } else {
+          tdOut.textContent = (t.text || '').slice(0, 40) || '—';
+        }
+        const tdAct = el('td');
+        if (t.status === 'queued' || t.status === 'running') {
+          const bc = el('button', 'btn btn-sm btn-ghost', 'Cancel');
+          bc.type = 'button';
+          bc.onclick = async () => {
+            await gwAction('cancel_task', { id: t.id });
+            await refreshState(true);
+            toast(`Task ${t.id} dibatalkan`);
+          };
+          tdAct.append(bc);
+        }
+        tr.append(tdId, tdMod, tdKind, tdSt, tdWh, tdDur, tdOut, tdAct);
+        return tr;
+      })
+    );
+  }
+
+  const evBox = $('gw-events-list');
+  if (evBox) {
+    evBox.replaceChildren(
+      ...(events.length
+        ? events.map((ev) => {
+            const r = el('div', 'file-row');
+            r.append(
+              el('span', null, `${ev.event} · ${ev.model || ev.kind} (${ev.taskId}) → ${ev.status}`),
+              el('span', 'muted small', fmtDT(ev.receivedAt))
+            );
+            return r;
+          })
+        : [el('p', 'muted small', 'Belum ada event webhook yang diterima di /api/hooks/ivo-gateway.')])
+    );
+  }
+
+  // Audit filters & table
+  if ($('gwr-key') && $('gwr-combo')) {
+    const prevK = $('gwr-key').value;
+    const prevC = $('gwr-combo').value;
+    $('gwr-key').replaceChildren(
+      new Option('Semua API Key', ''),
+      new Option('legacy', 'legacy'),
+      new Option('admin', 'admin'),
+      ...keys.map((k) => new Option(k.name, k.id))
+    );
+    $('gwr-combo').replaceChildren(
+      new Option('Semua Brand Combo', ''),
+      ...combos.map((c) => new Option(c.name, c.name))
+    );
+    $('gwr-key').value = prevK;
+    $('gwr-combo').value = prevC;
+  }
+  renderGatewayRequestsTable(requests);
+}
+
+function renderGatewayRequestsTable(rows) {
+  const tbody = $('gw-req-tbody');
+  if (!tbody) return;
+  tbody.replaceChildren(
+    ...(rows.length
+      ? rows.map((r) => {
+          const tr = document.createElement('tr');
+          if (r.denied) tr.className = 'gw-denied-row';
+          tr.append(
+            el('td', 'gw-mono', new Date((r.ts || 0) * 1000).toLocaleTimeString('id-ID')),
+            el('td', 'gw-mono', `${r.method} ${r.path}`),
+            el('td', null, r.combo || r.model || '—'),
+            el('td', null, r.key_name || r.key_id || '—'),
+            el('td', 'gw-mono', r.account_id || '—'),
+            el('td', null, `${r.status_code}${r.denied ? ' DENIED' : ''}`),
+            el('td', 'gw-mono', `${r.latency_ms ?? 0} ms`)
+          );
+          return tr;
+        })
+      : [el('tr')])
+  );
+}
+
+function openGwComboModal(existing, accounts) {
+  openGatewayModal(
+    existing ? `Edit Combo ${existing.name}` : 'Buat Brand Combo Baru',
+    (body) => {
+      const l1 = el('label', 'lbl', 'Nama Combo');
+      const iName = el('input', 'in');
+      iName.id = 'mgw-cname';
+      iName.value = existing?.name || '';
+      iName.placeholder = 'mis. admin-dj';
+
+      const l2 = el('label', 'lbl', 'Strategi Routing');
+      const iStrat = el('select', 'in');
+      iStrat.id = 'mgw-cstrat';
+      ['affinity', 'round_robin', 'lru', 'fusion'].forEach((s) => {
+        const o = new Option(s, s);
+        if ((existing?.strategy || 'affinity') === s) o.selected = true;
+        iStrat.append(o);
+      });
+
+      const l3 = el('label', 'lbl', 'Akun Kandidat');
+      const accWrap = el('div');
+      accWrap.style.display = 'flex';
+      accWrap.style.flexDirection = 'column';
+      accWrap.style.gap = '6px';
+      accounts.forEach((a) => {
+        const lb = el('label', 'small');
+        lb.style.display = 'flex';
+        lb.style.gap = '8px';
+        lb.style.alignItems = 'center';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.name = 'mgw-cacc';
+        chk.value = a.id;
+        chk.checked = existing ? existing.account_ids.includes(a.id) : false;
+        lb.append(chk, `${a.label || a.id} (${a.id})`);
+        accWrap.append(lb);
+      });
+
+      const lf = el('label', 'small');
+      lf.style.display = 'flex';
+      lf.style.gap = '8px';
+      lf.style.marginTop = '10px';
+      const chkF = document.createElement('input');
+      chkF.type = 'checkbox';
+      chkF.id = 'mgw-cfusion';
+      chkF.checked = existing?.strategy === 'fusion';
+      lf.append(chkF, 'Konfirmasi allow_fusion (fusion memakai kuota SEMUA akun kandidat per request)');
+
+      body.append(l1, iName, l2, iStrat, l3, accWrap, lf);
+    },
+    [
+      { label: 'Batal', cls: 'btn-ghost' },
+      {
+        label: 'Simpan Combo',
+        cls: 'btn-blue',
+        onClick: async () => {
+          const ids = Array.from(document.querySelectorAll('input[name=mgw-cacc]:checked')).map((x) => x.value);
+          await gwAction('combo_save', {
+            id: existing?.id || null,
+            name: $('mgw-cname').value.trim(),
+            strategy: $('mgw-cstrat').value,
+            kind: existing?.kind || 'chat',
+            account_ids: ids,
+            allow_fusion: $('mgw-cfusion').checked,
+          });
+          await refreshState(true);
+          toast('Combo berhasil disimpan');
+          return true;
+        },
+      },
+    ]
+  );
+}
+
+function openGwAccountModal(existing) {
+  openGatewayModal(
+    existing ? `Update Cookie — ${existing.label || existing.id}` : 'Import Cookie Akun muse.ai',
+    (body) => {
+      const l1 = el('label', 'lbl', 'Label Akun / Brand');
+      const iLbl = el('input', 'in');
+      iLbl.id = 'mgw-alabel';
+      iLbl.value = existing?.label || '';
+      iLbl.placeholder = 'mis. Admin DJ';
+
+      const l2 = el('label', 'lbl', 'Cookie Header String atau Cookie Export JSON');
+      const iCk = el('textarea', 'in');
+      iCk.id = 'mgw-acookies';
+      iCk.rows = 4;
+      iCk.placeholder = 'hatch_sess=...; hatch_native_auth_device=...';
+      body.append(l1, iLbl, l2, iCk);
+    },
+    [
+      { label: 'Batal', cls: 'btn-ghost' },
+      {
+        label: 'Simpan Cookie',
+        cls: 'btn-blue',
+        onClick: async () => {
+          await gwAction('account_save', {
+            id: existing?.id || null,
+            label: $('mgw-alabel').value.trim(),
+            cookies: $('mgw-acookies').value.trim(),
+            enabled: true,
+          });
+          await refreshState(true);
+          toast('Cookie akun berhasil diperbarui');
+          return true;
+        },
+      },
+    ]
+  );
+}
+
+function openGwKeyModal(existing) {
+  openGatewayModal(
+    existing ? `Atur Allow-List Key — ${existing.name}` : 'Buat API Key Baru',
+    (body) => {
+      const l1 = el('label', 'lbl', 'Nama Key');
+      const iN = el('input', 'in');
+      iN.id = 'mgw-kname';
+      iN.value = existing?.name || '';
+      const l2 = el('label', 'lbl', 'Catatan');
+      const iNote = el('input', 'in');
+      iNote.id = 'mgw-knote';
+      iNote.value = existing?.note || '';
+      const l3 = el('label', 'lbl', 'Allow-List Model / Combo (pisahkan koma; kosong = akses penuh)');
+      const iAllow = el('input', 'in');
+      iAllow.id = 'mgw-kallow';
+      iAllow.value = (existing?.allow || []).join(', ');
+      iAllow.placeholder = 'admin-dj, bikin-jingle';
+      body.append(l1, iN, l2, iNote, l3, iAllow);
+    },
+    [
+      { label: 'Batal', cls: 'btn-ghost' },
+      {
+        label: 'Simpan',
+        cls: 'btn-blue',
+        onClick: async () => {
+          const allow = $('mgw-kallow').value.split(',').map((s) => s.trim()).filter(Boolean);
+          const out = await gwAction('key_save', {
+            id: existing?.id || null,
+            name: $('mgw-kname').value.trim(),
+            note: $('mgw-knote').value.trim(),
+            allow,
+          });
+          await refreshState(true);
+          if (out?.result?.api_key) {
+            toast(`Key baru dibuat: ${out.result.api_key} (salin sekarang, hanya tampil sekali)`);
+          } else {
+            toast('Allow-list API key diperbarui');
+          }
+          return true;
+        },
+      },
+    ]
+  );
+}
+
+$('btn-gw-new-combo')?.addEventListener('click', () => openGwComboModal(null, STATE.gateway?.accounts || []));
+$('btn-gw-new-acc')?.addEventListener('click', () => openGwAccountModal(null));
+$('btn-gw-new-key')?.addEventListener('click', () => openGwKeyModal(null));
+
+$('btn-gwr-filter')?.addEventListener('click', async () => {
+  try {
+    const out = await gwAction('filter_requests', {
+      key_id: $('gwr-key').value,
+      combo: $('gwr-combo').value,
+      status: $('gwr-status').value,
+    });
+    renderGatewayRequestsTable(out?.result?.data || []);
+    toast('Filter audit log diterapkan');
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+$('form-gw-task')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('btn-gwt-submit');
+  btn.disabled = true;
+  try {
+    const out = await gwAction('submit_task', {
+      model: $('gwt-model').value,
+      prompt: $('gwt-prompt').value.trim(),
+      idempotency_key: $('gwt-idem').value.trim() || undefined,
+    });
+    $('gwt-prompt').value = '';
+    await refreshState(true);
+    toast(`Task ${out?.result?.id || ''} dikirim (202) dengan webhook HMAC`);
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$('form-gw-chat')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('btn-gwc-send');
+  btn.disabled = true;
+  try {
+    const out = await gwAction('chat_brand', {
+      model: $('gwc-model').value,
+      user: $('gwc-user').value.trim() || 'ceo-dashboard',
+      prompt: $('gwc-prompt').value.trim(),
+    });
+    const res = out?.result || {};
+    const txt = res?.choices?.[0]?.message?.content || JSON.stringify(res, null, 2);
+    $('gwc-output-card').hidden = false;
+    $('gwc-out-head').textContent = `Balasan ${$('gwc-model').value}`;
+    $('gwc-out-text').textContent = txt;
+    if (res.thread_url) {
+      $('gwc-out-thread').hidden = false;
+      $('gwc-out-thread').href = res.thread_url;
+    } else {
+      $('gwc-out-thread').hidden = true;
+    }
+  } catch (err) {
+    toast(err.message);
   } finally {
     btn.disabled = false;
   }

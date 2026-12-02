@@ -1791,6 +1791,87 @@ select.in {
   box-shadow: var(--shadow-float);
 }
 
+/* ---------- IVO Gateway Unified View ---------- */
+.gw-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
+}
+
+.gw-kpi-val {
+  font-family: var(--font-head);
+  font-size: 1.5rem;
+  font-weight: 700;
+  margin: 4px 0 2px;
+}
+
+.gw-combo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.gw-qbar {
+  height: 7px;
+  border-radius: 99px;
+  background: rgba(128, 136, 155, 0.24);
+  overflow: hidden;
+  margin: 8px 0 6px;
+}
+
+.gw-qbar > span {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--green-pill);
+}
+
+.gw-table-wrap {
+  overflow-x: auto;
+}
+
+.gw-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.gw-table th,
+.gw-table td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.gw-table th {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.gw-table tr.gw-denied-row td {
+  background: var(--pink-soft);
+}
+
+.gw-mono {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.75rem;
+}
+
+.gw-warn-box {
+  background: var(--orange-soft);
+  color: var(--orange);
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-size: 0.8125rem;
+  margin: 8px 0;
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 1160px) {
   .grid-top,
