@@ -316,9 +316,9 @@ $('btn-logout').addEventListener('click', async () => {
 
 const VIEW_TITLES = {
   overview: 'Command Overview',
-  media: 'Pustaka Media & Google Drive VPS-DIMSUM',
-  laporan: 'Hasil Outreach & Laporan Muse',
-  tim: 'Direktori 4 Muse (vps-dimsum)',
+  media: 'Media Library',
+  laporan: 'Outreach & Report',
+  tim: 'Directory',
   gateway: 'Gateway',
 };
 
@@ -1534,7 +1534,7 @@ const BRAND_DISPLAY = {
 };
 
 const STRATEGY_DISPLAY = {
-  affinity: 'Obrolan Tetap (Nyambung Terus)',
+  affinity: 'Connect',
   round_robin: 'Giliran Bergantian',
   lru: 'Pilih Akun Paling Senggang',
   fusion: 'Semua Akun Sekaligus (Boros Kuota)',
@@ -1828,7 +1828,7 @@ function renderGateway() {
               el(
                 'span',
                 'chip c-in-progress',
-                `Sedang kerja: ${a.busy || 0} · Antre: ${a.queued || 0} (Maks ${a.cap || 2} sekaligus)`
+                `Sedang kerja: ${a.busy || 0} · Antre: ${a.queued || 0} (Max. ${a.cap || 2} Task)`
               )
             );
             card.append(chips);
@@ -2131,7 +2131,7 @@ function openGwComboModal(existing, accounts) {
       const iStrat = el('select', 'in');
       iStrat.id = 'mgw-cstrat';
       [
-        ['affinity', 'Obrolan Tetap — Pakai 1 akun tetap agar percakapan nyambung (Disarankan)'],
+        ['affinity', 'Connect — Pakai 1 akun tetap agar percakapan nyambung (Disarankan)'],
         ['round_robin', 'Giliran Bergantian — Bagi rata pekerjaan ke beberapa akun'],
         ['lru', 'Akun Paling Senggang — Pilih akun yang paling lama istirahat'],
         ['fusion', 'Semua Akun Sekaligus — Paling cepat, tapi memotong kuota semua akun'],
