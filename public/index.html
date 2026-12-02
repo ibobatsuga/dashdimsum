@@ -402,149 +402,150 @@
       <div class="muse-grid" id="muse-grid"></div>
     </section>
 
-    <!-- ===== VIEW 5: IVO GATEWAY (muse2api · Meja Tengah IVO) ===== -->
+    <!-- ===== VIEW 5: IVO GATEWAY (Bahasa Ramah Pengguna Awam) ===== -->
     <section id="sec-gateway" hidden>
       <div class="gw-kpi-grid" id="gw-kpis"></div>
 
       <div class="card" style="margin-bottom:18px">
         <div class="card-head" style="flex-wrap:wrap;gap:10px">
-          <h2>Kontrol IVO Gateway — Meja Tengah IVO</h2>
-          <div class="seg-tabs" role="group" aria-label="Sub-menu IVO Gateway">
-            <button type="button" data-gwtab="combos" aria-pressed="true">Combos (4 Brand)</button>
-            <button type="button" data-gwtab="accounts" aria-pressed="false">Accounts &amp; LaneTuner</button>
-            <button type="button" data-gwtab="keys" aria-pressed="false">API Keys Pimpinan</button>
-            <button type="button" data-gwtab="tasks" aria-pressed="false">Tasks &amp; Webhook</button>
-            <button type="button" data-gwtab="requests" aria-pressed="false">Audit Requests</button>
-            <button type="button" data-gwtab="chat" aria-pressed="false">Uji Chat Brand</button>
+          <h2>Pusat Koneksi &amp; Kendali Muse (4 Perusahaan)</h2>
+          <div class="seg-tabs" role="group" aria-label="Menu Koneksi Muse">
+            <button type="button" data-gwtab="combos" aria-pressed="true">4 Perusahaan</button>
+            <button type="button" data-gwtab="chat" aria-pressed="false">Chat Langsung</button>
+            <button type="button" data-gwtab="tasks" aria-pressed="false">Titip Tugas</button>
+            <button type="button" data-gwtab="accounts" aria-pressed="false">Akun Login Muse</button>
+            <button type="button" data-gwtab="keys" aria-pressed="false">Hak Akses Tim</button>
+            <button type="button" data-gwtab="requests" aria-pressed="false">Riwayat Aktivitas</button>
           </div>
         </div>
 
-        <!-- Sub-pane 1: Combos -->
+        <!-- Sub-pane 1: 4 Perusahaan (Combos) -->
         <div id="gwp-combos">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-            <span class="muted small">4 Brand Combo IVO (<span class="gw-mono">admin-dj</span>, <span class="gw-mono">bikin-jingle</span>, <span class="gw-mono">indovoiceover</span>, <span class="gw-mono">print-pose</span>) dengan afinitas thread tetap &amp; kuota gabungan.</span>
-            <button class="btn btn-blue btn-sm" type="button" id="btn-gw-new-combo">+ Buat Combo</button>
+            <span class="muted small">Setiap perusahaan punya jalur obrolan khusus ke Muse masing-masing supaya konteks pekerjaan selalu nyambung dan tidak tercampur antar brand.</span>
+            <button class="btn btn-blue btn-sm" type="button" id="btn-gw-new-combo">+ Tambah Jalur Brand</button>
           </div>
           <div class="gw-combo-grid" id="gw-combos-list"></div>
         </div>
 
-        <!-- Sub-pane 2: Accounts & LaneTuner -->
-        <div id="gwp-accounts" hidden>
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-            <span class="muted small">Pool akun muse.ai dengan LaneTuner adaptif (<span class="gw-mono">cap / auto / busy / queued / creating</span>) &amp; guard RAM bebas &lt; 600 MB.</span>
-            <button class="btn btn-blue btn-sm" type="button" id="btn-gw-new-acc">+ Import Cookie Akun</button>
-          </div>
-          <div class="gw-combo-grid" id="gw-accounts-list"></div>
-        </div>
-
-        <!-- Sub-pane 3: API Keys -->
-        <div id="gwp-keys" hidden>
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-            <span class="muted small">Kontrol akses per-key pimpinan (<span class="gw-mono">allow: list[str]</span> — kosong berarti akses ke seluruh brand combo &amp; model).</span>
-            <button class="btn btn-blue btn-sm" type="button" id="btn-gw-new-key"><svg class="i" style="width:15px;height:15px"><use href="#i-key"/></svg>Buat API Key</button>
-          </div>
-          <div class="gw-table-wrap">
-            <table class="gw-table">
-              <thead><tr><th>Nama Key</th><th>Prefix</th><th>Allow-List (Combo/Model)</th><th>Status</th><th>24h Req</th><th>24h Err</th><th>Aksi</th></tr></thead>
-              <tbody id="gw-keys-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Sub-pane 4: Tasks & Webhook -->
-        <div id="gwp-tasks" hidden>
-          <form id="form-gw-task" style="margin-bottom:18px;padding:16px;border-radius:18px;background:var(--surface-subtle);border:1px solid var(--line)">
-            <div style="font-weight:700;margin-bottom:10px">Kirim Background Task (<span class="gw-mono">POST /v1/tasks</span> + Webhook HMAC ke Dashboard)</div>
-            <div class="form-grid">
-              <div>
-                <label class="lbl" for="gwt-model">Target Combo / Model</label>
-                <select class="in" id="gwt-model"></select>
-              </div>
-              <div>
-                <label class="lbl" for="gwt-idem">Idempotency Key (Opsional)</label>
-                <input class="in" id="gwt-idem" type="text" placeholder="mis. task-harian-01">
-              </div>
-            </div>
-            <label class="lbl" for="gwt-prompt">Prompt / Instruksi Tugas</label>
-            <textarea class="in" id="gwt-prompt" rows="2" required placeholder="Tulis instruksi tugas untuk dieksekusi asinkron dengan notifikasi webhook HMAC..."></textarea>
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px">
-              <span class="muted small" id="gwt-hook-info">Webhook HMAC otomatis dikirim ke `/api/hooks/ivo-gateway`.</span>
-              <button class="btn btn-blue btn-sm" type="submit" id="btn-gwt-submit"><svg class="i" style="width:15px;height:15px"><use href="#i-send"/></svg>Kirim Task (202)</button>
-            </div>
-          </form>
-
-          <h3 style="margin:8px 0 10px">Antrean &amp; Status Background Tasks</h3>
-          <div class="gw-table-wrap">
-            <table class="gw-table">
-              <thead><tr><th>Task ID</th><th>Model / Combo</th><th>Kind</th><th>Status</th><th>Webhook HMAC</th><th>Durasi</th><th>Thread / Output</th><th>Aksi</th></tr></thead>
-              <tbody id="gw-tasks-tbody"></tbody>
-            </table>
-          </div>
-
-          <h3 style="margin:18px 0 10px">Event Webhook Masuk (`POST /api/hooks/ivo-gateway`)</h3>
-          <div id="gw-events-list" style="display:flex;flex-direction:column;gap:8px"></div>
-        </div>
-
-        <!-- Sub-pane 5: Audit Requests -->
-        <div id="gwp-requests" hidden>
-          <div class="filters-bar" style="margin-bottom:14px">
-            <label class="filter-pill">
-              <span class="sr-only">Filter API Key</span>
-              <select id="gwr-key"><option value="">Semua API Key</option></select>
-              <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
-            </label>
-            <label class="filter-pill">
-              <span class="sr-only">Filter Combo</span>
-              <select id="gwr-combo"><option value="">Semua Brand Combo</option></select>
-              <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
-            </label>
-            <label class="filter-pill">
-              <span class="sr-only">Filter Status</span>
-              <select id="gwr-status">
-                <option value="">Semua Status</option>
-                <option value="2xx">2xx Sukses</option>
-                <option value="denied">403 Denied (Allow-list)</option>
-                <option value="4xx">4xx Client Error</option>
-                <option value="5xx">5xx Upstream Error</option>
-                <option value="failed">Task Failed</option>
-              </select>
-              <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
-            </label>
-            <button class="btn btn-sm btn-ghost" type="button" id="btn-gwr-filter"><svg class="i" style="width:15px;height:15px"><use href="#i-refresh"/></svg>Terapkan Filter</button>
-          </div>
-          <div class="gw-table-wrap">
-            <table class="gw-table">
-              <thead><tr><th>Waktu</th><th>Endpoint</th><th>Model / Combo</th><th>API Key</th><th>Akun</th><th>Status</th><th>Latensi</th></tr></thead>
-              <tbody id="gw-req-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Sub-pane 6: Live Brand Chat Tester -->
+        <!-- Sub-pane 2: Chat Langsung -->
         <div id="gwp-chat" hidden>
+          <p class="muted small" style="margin:0 0 14px">Kirim pesan atau pertanyaan langsung ke Muse perusahaan yang dipilih dan lihat balasannya saat ini juga.</p>
           <form id="form-gw-chat" style="padding:16px;border-radius:18px;background:var(--surface-subtle);border:1px solid var(--line)">
             <div class="form-grid">
               <div>
-                <label class="lbl" for="gwc-model">Pilih Brand Combo</label>
+                <label class="lbl" for="gwc-model">Pilih Perusahaan / Brand</label>
                 <select class="in" id="gwc-model"></select>
               </div>
               <div>
-                <label class="lbl" for="gwc-user">Identitas Sesi Afinitas (`user`)</label>
-                <input class="in" id="gwc-user" type="text" value="ceo-dashboard">
+                <label class="lbl" for="gwc-user">Nama Pengirim</label>
+                <input class="in" id="gwc-user" type="text" value="CEO" placeholder="Misal: CEO">
               </div>
             </div>
-            <label class="lbl" for="gwc-prompt">Pesan ke Muse Brand</label>
-            <textarea class="in" id="gwc-prompt" rows="3" required placeholder="Tanyakan status atau instruksikan brand melalui IVO Gateway..."></textarea>
+            <label class="lbl" for="gwc-prompt">Tulis Pesan atau Instruksi</label>
+            <textarea class="in" id="gwc-prompt" rows="3" required placeholder="Contoh: Buatkan ide caption penawaran minggu ini untuk calon klien baru..."></textarea>
             <div style="display:flex;justify-content:flex-end;margin-top:10px">
-              <button class="btn btn-blue" type="submit" id="btn-gwc-send"><svg class="i"><use href="#i-send"/></svg>Kirim Chat Sinkron</button>
+              <button class="btn btn-blue" type="submit" id="btn-gwc-send"><svg class="i"><use href="#i-send"/></svg>Kirim Pesan</button>
             </div>
           </form>
           <div class="card" id="gwc-output-card" style="margin-top:14px" hidden>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px">
               <strong id="gwc-out-head">Balasan Muse</strong>
-              <a id="gwc-out-thread" href="#" target="_blank" rel="noopener" class="small" hidden>Buka Sticky Thread Muse</a>
+              <a id="gwc-out-thread" href="#" target="_blank" rel="noopener" class="small" hidden>Buka Ruang Obrolan di Muse</a>
             </div>
             <div class="code-block" id="gwc-out-text" style="white-space:pre-wrap"></div>
+          </div>
+        </div>
+
+        <!-- Sub-pane 3: Titip Tugas (Background Tasks) -->
+        <div id="gwp-tasks" hidden>
+          <form id="form-gw-task" style="margin-bottom:18px;padding:16px;border-radius:18px;background:var(--surface-subtle);border:1px solid var(--line)">
+            <div style="font-weight:700;margin-bottom:4px">Titipkan Pekerjaan ke Muse (Jalan di Belakang Layar)</div>
+            <p class="muted small" style="margin:0 0 12px">Cocok untuk pekerjaan yang agak lama seperti membuat gambar, membuat video, atau menyusun laporan panjang. Anda tidak perlu menunggu di layar ini.</p>
+            <div class="form-grid">
+              <div>
+                <label class="lbl" for="gwt-model">Pilih Tujuan Pekerjaan</label>
+                <select class="in" id="gwt-model"></select>
+              </div>
+              <div>
+                <label class="lbl" for="gwt-idem">Kode Pencegah Tugas Dobel (Boleh Dikosongkan)</label>
+                <input class="in" id="gwt-idem" type="text" placeholder="Opsional, misal: promo-senin">
+              </div>
+            </div>
+            <label class="lbl" for="gwt-prompt">Apa yang Ingin Dikerjakan?</label>
+            <textarea class="in" id="gwt-prompt" rows="2" required placeholder="Tulis detail pekerjaan yang ingin dijalankan oleh Muse..."></textarea>
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px">
+              <span class="muted small" id="gwt-hook-info">Begitu selesai, hasilnya otomatis masuk ke menu Hasil &amp; Laporan di Dashboard ini.</span>
+              <button class="btn btn-blue btn-sm" type="submit" id="btn-gwt-submit"><svg class="i" style="width:15px;height:15px"><use href="#i-send"/></svg>Jalankan Tugas</button>
+            </div>
+          </form>
+
+          <h3 style="margin:8px 0 10px">Daftar Tugas yang Sedang Dikerjakan / Selesai</h3>
+          <div class="gw-table-wrap">
+            <table class="gw-table">
+              <thead><tr><th>Kode Tugas</th><th>Tujuan</th><th>Jenis</th><th>Status Pekerjaan</th><th>Laporan ke Dashboard</th><th>Waktu Kerja</th><th>Hasil</th><th>Tindakan</th></tr></thead>
+              <tbody id="gw-tasks-tbody"></tbody>
+            </table>
+          </div>
+
+          <h3 style="margin:18px 0 10px">Notifikasi Tugas Selesai Terbaru</h3>
+          <div id="gw-events-list" style="display:flex;flex-direction:column;gap:8px"></div>
+        </div>
+
+        <!-- Sub-pane 4: Akun Login Muse -->
+        <div id="gwp-accounts" hidden>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+            <span class="muted small">Daftar akun <a href="https://muse.ai" target="_blank" rel="noopener">muse.ai</a> milik 4 perusahaan. Bila tertulis <b>Belum Login</b>, klik <b>Hubungkan Login</b> untuk menempel sesi akun Muse Anda.</span>
+            <button class="btn btn-blue btn-sm" type="button" id="btn-gw-new-acc">+ Tambah Akun Muse</button>
+          </div>
+          <div class="gw-combo-grid" id="gw-accounts-list"></div>
+        </div>
+
+        <!-- Sub-pane 5: Hak Akses Tim -->
+        <div id="gwp-keys" hidden>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
+            <span class="muted small">Atur siapa saja pimpinan atau asisten yang boleh terhubung, serta batasi perusahaan mana saja yang boleh mereka buka.</span>
+            <button class="btn btn-blue btn-sm" type="button" id="btn-gw-new-key"><svg class="i" style="width:15px;height:15px"><use href="#i-key"/></svg>+ Buat Akses Baru</button>
+          </div>
+          <div class="gw-table-wrap">
+            <table class="gw-table">
+              <thead><tr><th>Pemegang Akses</th><th>Kode Pengenal</th><th>Perusahaan yang Diizinkan</th><th>Status</th><th>Dipakai Hari Ini</th><th>Kendala</th><th>Pengaturan</th></tr></thead>
+              <tbody id="gw-keys-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Sub-pane 6: Riwayat Aktivitas -->
+        <div id="gwp-requests" hidden>
+          <div class="filters-bar" style="margin-bottom:14px">
+            <label class="filter-pill">
+              <span class="sr-only">Filter Pemegang Akses</span>
+              <select id="gwr-key"><option value="">Semua Pemegang Akses</option></select>
+              <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
+            </label>
+            <label class="filter-pill">
+              <span class="sr-only">Filter Perusahaan</span>
+              <select id="gwr-combo"><option value="">Semua Perusahaan</option></select>
+              <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
+            </label>
+            <label class="filter-pill">
+              <span class="sr-only">Filter Hasil</span>
+              <select id="gwr-status">
+                <option value="">Semua Hasil</option>
+                <option value="2xx">Berhasil</option>
+                <option value="denied">Ditolak (Tidak Punya Izin Brand)</option>
+                <option value="failed">Tugas Gagal</option>
+                <option value="5xx">Gangguan Koneksi Muse</option>
+              </select>
+              <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
+            </label>
+            <button class="btn btn-sm btn-ghost" type="button" id="btn-gwr-filter"><svg class="i" style="width:15px;height:15px"><use href="#i-refresh"/></svg>Saring Riwayat</button>
+          </div>
+          <div class="gw-table-wrap">
+            <table class="gw-table">
+              <thead><tr><th>Jam</th><th>Aktivitas</th><th>Perusahaan / Tujuan</th><th>Oleh Siapa</th><th>Akun Muse</th><th>Hasil</th><th>Kecepatan</th></tr></thead>
+              <tbody id="gw-req-tbody"></tbody>
+            </table>
           </div>
         </div>
       </div>

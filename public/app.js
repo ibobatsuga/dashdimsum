@@ -319,7 +319,7 @@ const VIEW_TITLES = {
   media: 'Pustaka Media & Google Drive VPS-DIMSUM',
   laporan: 'Hasil Outreach & Laporan Muse',
   tim: 'Direktori 4 Muse (vps-dimsum)',
-  gateway: 'IVO Gateway — Meja Tengah IVO',
+  gateway: 'Pusat Koneksi & Kendali Muse',
 };
 
 function switchView(view) {
@@ -1518,9 +1518,85 @@ $('form-drive').addEventListener('submit', async (e) => {
   }
 });
 
-// ---------------- IVO Gateway Unified View ----------------
+// ---------------- IVO Gateway Unified View (Bahasa Ramah Pengguna Awam) ----------------
 
-const GW_PANES = ['combos', 'accounts', 'keys', 'tasks', 'requests', 'chat'];
+const GW_PANES = ['combos', 'chat', 'tasks', 'accounts', 'keys', 'requests'];
+
+const BRAND_DISPLAY = {
+  'admin-dj': 'Admin DJ',
+  'bikin-jingle': 'Bikin Jingle',
+  indovoiceover: 'Indovoiceover',
+  'print-pose': 'Print & Pose',
+  'muse-chat': 'Muse Chat Umum',
+  'muse-spark-1.3': 'Muse Spark (Cepat)',
+  'muse-image': 'Buat Gambar (Muse Image)',
+  'muse-video': 'Buat Video (Muse Video)',
+};
+
+const STRATEGY_DISPLAY = {
+  affinity: 'Obrolan Tetap (Nyambung Terus)',
+  round_robin: 'Giliran Bergantian',
+  lru: 'Pilih Akun Paling Senggang',
+  fusion: 'Semua Akun Sekaligus (Boros Kuota)',
+};
+
+const KIND_DISPLAY = {
+  chat: 'Obrolan & Teks',
+  image: 'Pembuatan Gambar',
+  video: 'Pembuatan Video',
+};
+
+const KEY_FRIENDLY_NAME = {
+  'claude-orchestrator': 'Asisten Otomatis (Claude)',
+  'dashdimsum-dashboard': 'Dashboard Utama CEO',
+  'om-bobi': 'Om Bobi',
+  ceo: 'CEO',
+  coo: 'COO',
+  cto: 'CTO',
+  legacy: 'Kunci Utama Server',
+  admin: 'Admin Pengelola',
+};
+
+const TASK_STATUS_DISPLAY = {
+  queued: 'Menunggu Giliran',
+  running: 'Sedang Dikerjakan',
+  succeeded: 'Selesai',
+  failed: 'Gagal',
+  cancelled: 'Dibatalkan',
+};
+
+const WEBHOOK_STATUS_DISPLAY = {
+  delivered: 'Sudah Masuk Dashboard',
+  pending: 'Sedang Dikirim',
+  failed: 'Belum Terkirim',
+};
+
+function friendlyBrand(code) {
+  if (!code) return '—';
+  return BRAND_DISPLAY[code] || code;
+}
+
+function friendlyKeyName(name) {
+  if (!name) return '—';
+  return KEY_FRIENDLY_NAME[name] || name;
+}
+
+function friendlyActivityPath(method, path) {
+  const p = String(path || '');
+  if (p.includes('/v1/chat/completions') || p.includes('/v1/responses')) return 'Chat Langsung';
+  if (p === '/v1/tasks' && method === 'POST') return 'Titip Tugas Baru';
+  if (p.startsWith('/v1/tasks/') && method === 'DELETE') return 'Batalkan Tugas';
+  if (p.includes('/v1/images')) return 'Buat Gambar';
+  if (p.includes('/v1/videos')) return 'Buat Video';
+  if (p === '/v1/models') return 'Cek Daftar Brand';
+  return `${method || ''} ${p}`.trim();
+}
+
+function friendlyDurationMs(ms) {
+  const n = Number(ms || 0);
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace('.', ',')} detik`;
+  return `${n} ms`;
+}
 
 function switchGatewayTab(tab) {
   STATE.gwTab = GW_PANES.includes(tab) ? tab : 'combos';
@@ -1587,29 +1663,39 @@ function renderGateway() {
   const requests = gw.requests || [];
   const events = gw.events || [];
 
-  // KPI cards
+  const loggedInCount = accounts.filter((a) => a.has_cookies).length;
+  const isMockDriver = st.driver?.driver === 'mock';
+  const ramGb = lanes.free_ram_mb != null ? (Number(lanes.free_ram_mb) / 1024).toFixed(1).replace('.', ',') : '—';
+
+  // 4 Kartu Ringkasan Atas (Bahasa Awam)
   const kpiBox = $('gw-kpis');
   if (kpiBox) {
     const kpiData = [
       {
-        title: 'Status IVO Gateway',
-        val: gw.reachable ? 'ONLINE' : 'OFFLINE',
-        sub: gw.reachable ? `v${st.version || '0.5.0'} · driver ${st.driver?.driver || 'browser'}` : (gw.error || 'Menunggu systemd service'),
+        title: 'Status Penghubung Muse',
+        val: !gw.reachable ? 'Sedang Mati' : isMockDriver ? 'Aktif (Mode Simulasi)' : 'Aktif & Terhubung',
+        sub: !gw.reachable
+          ? 'Sedang menyambungkan ulang ke server vps-dimsum'
+          : isMockDriver
+            ? 'Siap dipakai uji coba · Hubungkan login akun Muse untuk live'
+            : 'Terhubung langsung ke browser Muse',
       },
       {
-        title: '4 Brand Combos',
-        val: `${combos.length} Combo`,
-        sub: `${accounts.filter((a) => a.has_cookies).length}/${accounts.length} akun ber-cookie`,
+        title: 'Jalur Perusahaan',
+        val: `${combos.length} Perusahaan`,
+        sub: `${loggedInCount} dari ${accounts.length} akun Muse sudah login`,
       },
       {
-        title: `LaneTuner (${lanes.mode || 'auto'})`,
-        val: `Max ${lanes.max_lanes || 4} lane`,
-        sub: `RAM bebas ${lanes.free_ram_mb ?? '—'} MB${lanes.emergency_low_ram ? ' · GUARD AKTIF' : ''}`,
+        title: 'Kesehatan & Memori Server',
+        val: lanes.emergency_low_ram ? 'Memori Penuh' : 'Lega & Aman',
+        sub: lanes.emergency_low_ram
+          ? 'Tugas baru otomatis mengantre agar server tidak macet'
+          : `Sisa memori ${ramGb} GB · Maks ${lanes.max_lanes || 4} tugas bersamaan/akun`,
       },
       {
-        title: 'Trafik & Keys (24j)',
-        val: `${stats.total ?? 0} req`,
-        sub: `${keys.filter((k) => !k.revoked).length} API key aktif · ${stats.errors ?? 0} error`,
+        title: 'Aktivitas 24 Jam Terakhir',
+        val: `${stats.total ?? 0} Aktivitas`,
+        sub: `${keys.filter((k) => !k.revoked).length} akses tim aktif · ${stats.errors ?? 0} kendala`,
       },
     ];
     kpiBox.replaceChildren(
@@ -1621,7 +1707,7 @@ function renderGateway() {
     );
   }
 
-  // Combos
+  // 1. Kartu 4 Perusahaan (Combos)
   const combosBox = $('gw-combos-list');
   if (combosBox) {
     combosBox.replaceChildren(
@@ -1631,13 +1717,18 @@ function renderGateway() {
             const head = el('div');
             head.style.display = 'flex';
             head.style.justifyContent = 'space-between';
-            head.style.alignItems = 'center';
+            head.style.alignItems = 'flex-start';
             head.style.gap = '8px';
-            head.append(el('strong', null, c.name), el('span', 'chip c-running', `${c.strategy} · ${c.kind}`));
+            const titleWrap = el('div');
+            titleWrap.append(
+              el('strong', null, friendlyBrand(c.name)),
+              el('div', 'muted small', KIND_DISPLAY[c.kind] || c.kind)
+            );
+            head.append(titleWrap, el('span', 'chip c-running', STRATEGY_DISPLAY[c.strategy] || c.strategy));
             card.append(head);
 
             if (c.warning) {
-              card.append(el('div', 'gw-warn-box', c.warning));
+              card.append(el('div', 'gw-warn-box', 'Mode ini menjalankan semua akun sekaligus sehingga kuota semua akun ikut terpakai.'));
             }
 
             const pct = c.weekly_used_pct != null ? Math.min(100, Number(c.weekly_used_pct)) : 0;
@@ -1647,7 +1738,11 @@ function renderGateway() {
             qbar.append(fill);
             card.append(
               qbar,
-              el('div', 'muted small', `Kuota mingguan: ${c.weekly_used_pct != null ? c.weekly_used_pct + '%' : 'Belum dicek'} · ${c.requests_24h || 0} req (24j)`)
+              el(
+                'div',
+                'muted small',
+                `Kuota mingguan terpakai: ${c.weekly_used_pct != null ? c.weekly_used_pct + '%' : 'Belum dicek'} · ${c.requests_24h || 0} aktivitas hari ini`
+              )
             );
 
             const memWrap = el('div');
@@ -1657,32 +1752,45 @@ function renderGateway() {
             memWrap.style.marginTop = '10px';
             (c.members || []).forEach((m) => {
               memWrap.append(
-                el('span', `chip ${m.has_cookies ? 'c-done' : 'c-paused'}`, `${m.label} (${m.has_cookies ? 'Cookie OK' : 'Placeholder'})`)
+                el(
+                  'span',
+                  `chip ${m.has_cookies ? 'c-done' : 'c-paused'}`,
+                  `${m.label}: ${m.has_cookies ? 'Sudah Login' : 'Belum Login Muse'}`
+                )
               );
             });
             card.append(memWrap);
 
             const acts = el('div', 'task-actions');
             acts.style.marginTop = '12px';
-            const bEdit = el('button', 'btn btn-sm btn-ghost', 'Edit Combo');
+            if (c.kind === 'chat') {
+              const bChat = el('button', 'btn btn-sm btn-blue', 'Chat Sekarang');
+              bChat.type = 'button';
+              bChat.onclick = () => {
+                switchGatewayTab('chat');
+                if ($('gwc-model')) $('gwc-model').value = c.name;
+                $('gwc-prompt')?.focus();
+              };
+              acts.append(bChat);
+            }
+            const bEdit = el('button', 'btn btn-sm btn-ghost', 'Pengaturan');
             bEdit.type = 'button';
             bEdit.onclick = () => openGwComboModal(c, accounts);
-            const bDel = el('button', 'btn btn-sm btn-ghost', 'Hapus');
-            bDel.type = 'button';
-            bDel.onclick = async () => {
-              await gwAction('combo_delete', { id: c.id });
-              await refreshState(true);
-              toast(`Combo ${c.name} dihapus`);
-            };
-            acts.append(bEdit, bDel);
+            acts.append(bEdit);
+            if (!['admin-dj', 'bikin-jingle', 'indovoiceover', 'print-pose'].includes(c.name)) {
+              const bDel = el('button', 'btn btn-sm btn-ghost', 'Hapus');
+              bDel.type = 'button';
+              bDel.onclick = () => confirmDeleteCombo(c);
+              acts.append(bDel);
+            }
             card.append(acts);
             return card;
           })
-        : [el('p', 'muted small', 'Belum ada Brand Combo di IVO Gateway.')])
+        : [el('p', 'muted small', 'Belum ada jalur perusahaan yang terdaftar.')])
     );
   }
 
-  // Accounts & LaneTuner
+  // 2. Akun Login Muse
   const accBox = $('gw-accounts-list');
   if (accBox) {
     accBox.replaceChildren(
@@ -1693,8 +1801,18 @@ function renderGateway() {
             head.style.display = 'flex';
             head.style.justifyContent = 'space-between';
             head.style.alignItems = 'center';
-            head.append(el('strong', null, a.label || a.id), el('span', `chip ${a.enabled && a.status === 'active' ? 'c-done' : 'c-paused'}`, a.enabled ? a.status : 'disabled'));
-            card.append(head, el('div', 'gw-mono muted', a.id));
+            const statusText = !a.enabled
+              ? 'Dinonaktifkan'
+              : a.status === 'invalid'
+                ? 'Perlu Login Ulang'
+                : a.status === 'cooling'
+                  ? 'Sedang Istirahat Sebentar'
+                  : 'Aktif';
+            head.append(
+              el('strong', null, a.label || a.id),
+              el('span', `chip ${a.enabled && a.status === 'active' ? 'c-done' : 'c-paused'}`, statusText)
+            );
+            card.append(head);
 
             const chips = el('div');
             chips.style.display = 'flex';
@@ -1702,48 +1820,54 @@ function renderGateway() {
             chips.style.gap = '6px';
             chips.style.marginTop = '10px';
             chips.append(
-              el('span', 'chip c-in-progress', `Cap: ${a.cap} (${a.auto ? 'auto' : 'manual'})`),
-              el('span', 'chip', `Busy: ${a.busy} · Queued: ${a.queued} · Creating: ${a.creating}`),
-              el('span', `chip ${a.has_cookies ? 'c-done' : 'c-paused'}`, a.has_cookies ? 'Cookie Terpasang' : 'Belum Cookie'),
-              el('span', `chip ${a.vm_reachable ? 'c-done' : 'c-stopped'}`, a.vm_reachable ? 'VM Reachable' : 'VM Blocked')
+              el(
+                'span',
+                `chip ${a.has_cookies ? 'c-done' : 'c-paused'}`,
+                a.has_cookies ? 'Sudah Terhubung ke Muse' : 'Belum Login (Tempel Sesi)'
+              ),
+              el(
+                'span',
+                'chip c-in-progress',
+                `Sedang kerja: ${a.busy || 0} · Antre: ${a.queued || 0} (Maks ${a.cap || 2} sekaligus)`
+              )
             );
             card.append(chips);
 
             if (a.lanes?.warm_reduced) {
-              card.append(el('div', 'gw-warn-box', 'Cap = 1 lane: manfaat warm thread berkurang sementara.'));
+              card.append(el('div', 'gw-warn-box', 'Batas kerja otomatis sedang diturunkan ke 1 tugas berurutan agar akun tetap stabil.'));
             }
             if (a.last_error) {
-              card.append(el('div', 'gw-warn-box gw-mono', a.last_error));
+              card.append(el('div', 'gw-warn-box', `Catatan kendala terakhir: ${a.last_error}`));
             }
 
             const acts = el('div', 'task-actions');
             acts.style.marginTop = '12px';
-            const bCookie = el('button', 'btn btn-sm btn-blue', 'Update Cookie');
+            const bCookie = el('button', 'btn btn-sm btn-blue', a.has_cookies ? 'Perbarui Login' : 'Hubungkan Login');
             bCookie.type = 'button';
             bCookie.onclick = () => openGwAccountModal(a);
-            const bQuota = el('button', 'btn btn-sm btn-ghost', 'Cek Kuota');
+            const bQuota = el('button', 'btn btn-sm btn-ghost', 'Cek Sisa Kuota');
             bQuota.type = 'button';
             bQuota.onclick = async () => {
               await gwAction('account_action', { id: a.id, op: 'quota' });
               await refreshState(true);
-              toast(`Kuota ${a.label || a.id} diperbarui`);
+              toast(`Sisa kuota ${a.label || a.id} berhasil diperbarui`);
             };
-            const bReset = el('button', 'btn btn-sm btn-ghost', 'Reset');
+            const bReset = el('button', 'btn btn-sm btn-ghost', 'Segarkan Akun');
             bReset.type = 'button';
             bReset.onclick = async () => {
               await gwAction('account_action', { id: a.id, op: 'reset' });
               await refreshState(true);
-              toast(`Akun ${a.label || a.id} di-reset`);
+              toast(`Status akun ${a.label || a.id} disegarkan`);
             };
             acts.append(bCookie, bQuota, bReset);
             card.append(acts);
             return card;
           })
-        : [el('p', 'muted small', 'Belum ada akun muse.ai.')])
+        : [el('p', 'muted small', 'Belum ada akun Muse yang ditambahkan.')])
     );
   }
 
-  // API Keys
+  // 3. Hak Akses Tim (API Keys)
   const keysBody = $('gw-keys-tbody');
   if (keysBody) {
     keysBody.replaceChildren(
@@ -1751,31 +1875,34 @@ function renderGateway() {
         ? keys.map((k) => {
             const tr = document.createElement('tr');
             const tdName = el('td');
-            tdName.append(el('strong', null, k.name), k.note ? el('div', 'muted small', k.note) : '');
+            tdName.append(
+              el('strong', null, friendlyKeyName(k.name)),
+              k.note ? el('div', 'muted small', k.note) : ''
+            );
             const tdPref = el('td', 'gw-mono', `${k.prefix}…`);
             const tdAllow = el('td');
             if (Array.isArray(k.allow) && k.allow.length) {
-              k.allow.forEach((m) => tdAllow.append(el('span', 'chip c-in-progress', m), ' '));
+              k.allow.forEach((m) => tdAllow.append(el('span', 'chip c-in-progress', friendlyBrand(m)), ' '));
             } else {
-              tdAllow.append(el('span', 'chip c-done', 'Semua Combo & Model'));
+              tdAllow.append(el('span', 'chip c-done', 'Semua 4 Perusahaan'));
             }
             const tdStatus = el('td');
-            tdStatus.append(el('span', `chip ${k.revoked ? 'c-stopped' : 'c-done'}`, k.revoked ? 'Revoked' : 'Active'));
-            const tdReq = el('td', null, String(k.usage?.requests_24h || 0));
+            tdStatus.append(el('span', `chip ${k.revoked ? 'c-stopped' : 'c-done'}`, k.revoked ? 'Dibekukan' : 'Aktif'));
+            const tdReq = el('td', null, `${k.usage?.requests_24h || 0} kali`);
             const tdErr = el('td', null, String(k.usage?.errors_24h || 0));
             const tdAct = el('td');
             const rowAct = el('div');
             rowAct.style.display = 'flex';
             rowAct.style.gap = '6px';
-            const bAllow = el('button', 'btn btn-sm btn-ghost', 'Atur Allow');
+            const bAllow = el('button', 'btn btn-sm btn-ghost', 'Ubah Hak Brand');
             bAllow.type = 'button';
-            bAllow.onclick = () => openGwKeyModal(k);
-            const bRev = el('button', 'btn btn-sm btn-ghost', k.revoked ? 'Pulihkan' : 'Revoke');
+            bAllow.onclick = () => openGwKeyModal(k, combos);
+            const bRev = el('button', 'btn btn-sm btn-ghost', k.revoked ? 'Aktifkan Lagi' : 'Bekukan');
             bRev.type = 'button';
             bRev.onclick = async () => {
               await gwAction('key_save', { id: k.id, revoked: !k.revoked });
               await refreshState(true);
-              toast(`Key ${k.name} ${k.revoked ? 'dipulihkan' : 'di-revoke'}`);
+              toast(`Akses ${friendlyKeyName(k.name)} ${k.revoked ? 'diaktifkan kembali' : 'dibekukan sementara'}`);
             };
             rowAct.append(bAllow, bRev);
             tdAct.append(rowAct);
@@ -1786,75 +1913,106 @@ function renderGateway() {
     );
   }
 
-  // Tasks & Webhook Events + Dropdowns
-  const modelOptions = [
-    ...combos.map((c) => c.name),
-    'muse-spark-1.3',
-    'muse-chat',
-    'muse-image',
-    'muse-video',
-  ];
-  const uniqueOpts = [...new Set(modelOptions)];
-  ['gwt-model', 'gwc-model'].forEach((selId) => {
-    const sel = $(selId);
-    if (!sel) return;
-    const prev = sel.value;
-    sel.replaceChildren(...uniqueOpts.map((m) => new Option(m, m)));
-    if (prev && uniqueOpts.includes(prev)) sel.value = prev;
-  });
+  // 4. Dropdown Pilihan Perusahaan (Chat & Titip Tugas)
+  const chatBrandOptions = combos.length
+    ? combos.filter((c) => c.kind === 'chat').map((c) => ({ val: c.name, label: friendlyBrand(c.name) }))
+    : [
+        { val: 'admin-dj', label: 'Admin DJ' },
+        { val: 'bikin-jingle', label: 'Bikin Jingle' },
+        { val: 'indovoiceover', label: 'Indovoiceover' },
+        { val: 'print-pose', label: 'Print & Pose' },
+      ];
 
-  if ($('gwt-hook-info') && gw.webhookEndpoint) {
-    $('gwt-hook-info').textContent = `Webhook HMAC-SHA256 otomatis dikirim ke ${gw.webhookEndpoint}`;
+  const taskTargetOptions = [
+    ...chatBrandOptions.map((b) => ({ val: b.val, label: `${b.label} — Teks & Strategi` })),
+    { val: 'muse-image', label: 'Buat Gambar Baru (Muse Image)' },
+    { val: 'muse-video', label: 'Buat Video Baru (Muse Video)' },
+  ];
+
+  const chatSel = $('gwc-model');
+  if (chatSel) {
+    const prev = chatSel.value;
+    chatSel.replaceChildren(...chatBrandOptions.map((o) => new Option(o.label, o.val)));
+    if (prev && chatBrandOptions.some((o) => o.val === prev)) chatSel.value = prev;
   }
 
+  const taskSel = $('gwt-model');
+  if (taskSel) {
+    const prev = taskSel.value;
+    taskSel.replaceChildren(...taskTargetOptions.map((o) => new Option(o.label, o.val)));
+    if (prev && taskTargetOptions.some((o) => o.val === prev)) taskSel.value = prev;
+  }
+
+  // Tabel Daftar Tugas
   const tasksBody = $('gw-tasks-tbody');
   if (tasksBody) {
     tasksBody.replaceChildren(
-      ...tasks.map((t) => {
-        const tr = document.createElement('tr');
-        const tdId = el('td', 'gw-mono', t.id);
-        const tdMod = el('td');
-        tdMod.append(el('strong', null, t.model || '-'));
-        const tdKind = el('td', null, t.kind || '-');
-        const tdSt = el('td');
-        tdSt.append(el('span', `chip ${t.status === 'succeeded' ? 'c-done' : t.status === 'failed' ? 'c-stopped' : 'c-in-progress'}`, t.status));
-        const tdWh = el('td');
-        tdWh.append(
-          t.webhook_url
-            ? el('span', `chip ${t.webhook_status === 'delivered' ? 'c-done' : t.webhook_status === 'failed' ? 'c-stopped' : 'c-paused'}`, t.webhook_status || 'pending')
-            : el('span', 'muted', '—')
-        );
-        const tdDur = el('td', null, t.duration_sec != null ? `${t.duration_sec}s` : '—');
-        const tdOut = el('td');
-        if (t.thread_url) {
-          const a = el('a', null, 'Thread');
-          a.href = t.thread_url;
-          a.target = '_blank';
-          a.rel = 'noopener';
-          tdOut.append(a);
-        } else if (t.url) {
-          const a = el('a', null, 'Media');
-          a.href = t.url;
-          a.target = '_blank';
-          a.rel = 'noopener';
-          tdOut.append(a);
-        } else {
-          tdOut.textContent = (t.text || '').slice(0, 40) || '—';
-        }
-        const tdAct = el('td');
-        if (t.status === 'queued' || t.status === 'running') {
-          const bc = el('button', 'btn btn-sm btn-ghost', 'Cancel');
-          bc.type = 'button';
-          bc.onclick = async () => {
-            await gwAction('cancel_task', { id: t.id });
-            await refreshState(true);
-            toast(`Task ${t.id} dibatalkan`);
-          };
-          tdAct.append(bc);
-        }
-        tr.append(tdId, tdMod, tdKind, tdSt, tdWh, tdDur, tdOut, tdAct);
-        return tr;
-      })
+      ...(tasks.length
+        ? tasks.map((t) => {
+            const tr = document.createElement('tr');
+            const tdId = el('td', 'gw-mono', (t.id || '').replace('task_', '#').slice(0, 9));
+            tdId.title = t.id || '';
+            const tdMod = el('td');
+            tdMod.append(el('strong', null, friendlyBrand(t.model)));
+            const tdKind = el('td', null, KIND_DISPLAY[t.kind] || t.kind || '-');
+            const tdSt = el('td');
+            tdSt.append(
+              el(
+                'span',
+                `chip ${t.status === 'succeeded' ? 'c-done' : t.status === 'failed' ? 'c-stopped' : 'c-in-progress'}`,
+                TASK_STATUS_DISPLAY[t.status] || t.status
+              )
+            );
+            const tdWh = el('td');
+            tdWh.append(
+              t.webhook_url
+                ? el(
+                    'span',
+                    `chip ${t.webhook_status === 'delivered' ? 'c-done' : t.webhook_status === 'failed' ? 'c-stopped' : 'c-paused'}`,
+                    WEBHOOK_STATUS_DISPLAY[t.webhook_status] || 'Menunggu'
+                  )
+                : el('span', 'muted', '—')
+            );
+            const tdDur = el('td', null, t.duration_sec != null ? `${String(t.duration_sec).replace('.', ',')} detik` : '—');
+            const tdOut = el('td');
+            if (t.thread_url) {
+              const a = el('a', null, 'Buka Percakapan');
+              a.href = t.thread_url;
+              a.target = '_blank';
+              a.rel = 'noopener';
+              tdOut.append(a);
+            } else if (t.url) {
+              const a = el('a', null, 'Lihat File Media');
+              a.href = t.url;
+              a.target = '_blank';
+              a.rel = 'noopener';
+              tdOut.append(a);
+            } else {
+              tdOut.textContent = (t.text || '').slice(0, 45) || '—';
+            }
+            const tdAct = el('td');
+            if (t.status === 'queued' || t.status === 'running') {
+              const bc = el('button', 'btn btn-sm btn-ghost', 'Batalkan');
+              bc.type = 'button';
+              bc.onclick = async () => {
+                await gwAction('cancel_task', { id: t.id });
+                await refreshState(true);
+                toast('Tugas berhasil dibatalkan');
+              };
+              tdAct.append(bc);
+            }
+            tr.append(tdId, tdMod, tdKind, tdSt, tdWh, tdDur, tdOut, tdAct);
+            return tr;
+          })
+        : [
+            (() => {
+              const tr = document.createElement('tr');
+              const td = el('td', 'muted small', 'Belum ada tugas yang dititipkan.');
+              td.colSpan = 8;
+              tr.append(td);
+              return tr;
+            })(),
+          ])
     );
   }
 
@@ -1864,83 +2022,130 @@ function renderGateway() {
       ...(events.length
         ? events.map((ev) => {
             const r = el('div', 'file-row');
+            const stLabel = TASK_STATUS_DISPLAY[ev.status] || ev.status || 'Selesai';
             r.append(
-              el('span', null, `${ev.event} · ${ev.model || ev.kind} (${ev.taskId}) → ${ev.status}`),
+              el('span', null, `Tugas ${friendlyBrand(ev.model || ev.kind)} telah ${stLabel.toLowerCase()} dan tersimpan di Hasil & Laporan`),
               el('span', 'muted small', fmtDT(ev.receivedAt))
             );
             return r;
           })
-        : [el('p', 'muted small', 'Belum ada event webhook yang diterima di /api/hooks/ivo-gateway.')])
+        : [el('p', 'muted small', 'Belum ada notifikasi tugas baru.')])
     );
   }
 
-  // Audit filters & table
+  // 5. Filter & Tabel Riwayat Aktivitas
   if ($('gwr-key') && $('gwr-combo')) {
     const prevK = $('gwr-key').value;
     const prevC = $('gwr-combo').value;
     $('gwr-key').replaceChildren(
-      new Option('Semua API Key', ''),
-      new Option('legacy', 'legacy'),
-      new Option('admin', 'admin'),
-      ...keys.map((k) => new Option(k.name, k.id))
+      new Option('Semua Pemegang Akses', ''),
+      ...keys.map((k) => new Option(friendlyKeyName(k.name), k.id)),
+      new Option('Admin Pengelola', 'admin')
     );
     $('gwr-combo').replaceChildren(
-      new Option('Semua Brand Combo', ''),
-      ...combos.map((c) => new Option(c.name, c.name))
+      new Option('Semua Perusahaan', ''),
+      ...combos.map((c) => new Option(friendlyBrand(c.name), c.name))
     );
     $('gwr-key').value = prevK;
     $('gwr-combo').value = prevC;
   }
-  renderGatewayRequestsTable(requests);
+  renderGatewayRequestsTable(requests, accounts);
 }
 
-function renderGatewayRequestsTable(rows) {
+function renderGatewayRequestsTable(rows, accounts = STATE.gateway?.accounts || []) {
   const tbody = $('gw-req-tbody');
   if (!tbody) return;
+  const accName = (id) => {
+    if (!id || id === 'anonymous') return 'Simulasi';
+    const found = accounts.find((a) => a.id === id);
+    return found ? found.label || found.id : id;
+  };
   tbody.replaceChildren(
     ...(rows.length
       ? rows.map((r) => {
           const tr = document.createElement('tr');
           if (r.denied) tr.className = 'gw-denied-row';
+          const outcomeText = r.denied
+            ? 'Ditolak (Tidak Punya Izin Brand)'
+            : r.status_code >= 200 && r.status_code < 300
+              ? 'Berhasil'
+              : `Gagal (${r.status_code})`;
           tr.append(
             el('td', 'gw-mono', new Date((r.ts || 0) * 1000).toLocaleTimeString('id-ID')),
-            el('td', 'gw-mono', `${r.method} ${r.path}`),
-            el('td', null, r.combo || r.model || '—'),
-            el('td', null, r.key_name || r.key_id || '—'),
-            el('td', 'gw-mono', r.account_id || '—'),
-            el('td', null, `${r.status_code}${r.denied ? ' DENIED' : ''}`),
-            el('td', 'gw-mono', `${r.latency_ms ?? 0} ms`)
+            el('td', null, friendlyActivityPath(r.method, r.path)),
+            el('td', null, friendlyBrand(r.combo || r.model)),
+            el('td', null, friendlyKeyName(r.key_name || r.key_id)),
+            el('td', null, accName(r.account_id)),
+            el('td', null, outcomeText),
+            el('td', 'gw-mono', friendlyDurationMs(r.latency_ms))
           );
           return tr;
         })
-      : [el('tr')])
+      : [
+          (() => {
+            const tr = document.createElement('tr');
+            const td = el('td', 'muted small', 'Belum ada catatan aktivitas yang sesuai saringan.');
+            td.colSpan = 7;
+            tr.append(td);
+            return tr;
+          })(),
+        ])
+  );
+}
+
+function confirmDeleteCombo(combo) {
+  openGatewayModal(
+    `Hapus Jalur ${friendlyBrand(combo.name)}?`,
+    (body) => {
+      body.append(
+        el('p', 'small', `Jalur "${friendlyBrand(combo.name)}" akan dihapus. Akun Muse di dalamnya tetap aman dan tidak ikut terhapus.`)
+      );
+    },
+    [
+      { label: 'Batal', cls: 'btn-ghost' },
+      {
+        label: 'Ya, Hapus',
+        cls: 'btn-blue',
+        onClick: async () => {
+          await gwAction('combo_delete', { id: combo.id });
+          await refreshState(true);
+          toast(`Jalur ${friendlyBrand(combo.name)} dihapus`);
+          return true;
+        },
+      },
+    ]
   );
 }
 
 function openGwComboModal(existing, accounts) {
   openGatewayModal(
-    existing ? `Edit Combo ${existing.name}` : 'Buat Brand Combo Baru',
+    existing ? `Pengaturan Jalur — ${friendlyBrand(existing.name)}` : 'Tambah Jalur Perusahaan Baru',
     (body) => {
-      const l1 = el('label', 'lbl', 'Nama Combo');
+      const l1 = el('label', 'lbl', 'Kode / Nama Jalur Brand');
       const iName = el('input', 'in');
       iName.id = 'mgw-cname';
       iName.value = existing?.name || '';
-      iName.placeholder = 'mis. admin-dj';
+      iName.placeholder = 'Contoh: admin-dj';
 
-      const l2 = el('label', 'lbl', 'Strategi Routing');
+      const l2 = el('label', 'lbl', 'Cara Pembagian Kerja ke Akun Muse');
       const iStrat = el('select', 'in');
       iStrat.id = 'mgw-cstrat';
-      ['affinity', 'round_robin', 'lru', 'fusion'].forEach((s) => {
-        const o = new Option(s, s);
-        if ((existing?.strategy || 'affinity') === s) o.selected = true;
+      [
+        ['affinity', 'Obrolan Tetap — Pakai 1 akun tetap agar percakapan nyambung (Disarankan)'],
+        ['round_robin', 'Giliran Bergantian — Bagi rata pekerjaan ke beberapa akun'],
+        ['lru', 'Akun Paling Senggang — Pilih akun yang paling lama istirahat'],
+        ['fusion', 'Semua Akun Sekaligus — Paling cepat, tapi memotong kuota semua akun'],
+      ].forEach(([val, text]) => {
+        const o = new Option(text, val);
+        if ((existing?.strategy || 'affinity') === val) o.selected = true;
         iStrat.append(o);
       });
 
-      const l3 = el('label', 'lbl', 'Akun Kandidat');
+      const l3 = el('label', 'lbl', 'Pilih Akun Muse yang Dipakai untuk Brand Ini');
       const accWrap = el('div');
       accWrap.style.display = 'flex';
       accWrap.style.flexDirection = 'column';
-      accWrap.style.gap = '6px';
+      accWrap.style.gap = '8px';
       accounts.forEach((a) => {
         const lb = el('label', 'small');
         lb.style.display = 'flex';
@@ -1951,26 +2156,26 @@ function openGwComboModal(existing, accounts) {
         chk.name = 'mgw-cacc';
         chk.value = a.id;
         chk.checked = existing ? existing.account_ids.includes(a.id) : false;
-        lb.append(chk, `${a.label || a.id} (${a.id})`);
+        lb.append(chk, `${a.label || a.id} (${a.has_cookies ? 'Sudah Login' : 'Belum Login'})`);
         accWrap.append(lb);
       });
 
       const lf = el('label', 'small');
       lf.style.display = 'flex';
       lf.style.gap = '8px';
-      lf.style.marginTop = '10px';
+      lf.style.marginTop = '12px';
       const chkF = document.createElement('input');
       chkF.type = 'checkbox';
       chkF.id = 'mgw-cfusion';
       chkF.checked = existing?.strategy === 'fusion';
-      lf.append(chkF, 'Konfirmasi allow_fusion (fusion memakai kuota SEMUA akun kandidat per request)');
+      lf.append(chkF, 'Saya mengerti bila memilih "Semua Akun Sekaligus", kuota seluruh akun yang dicentang akan ikut terpotong.');
 
       body.append(l1, iName, l2, iStrat, l3, accWrap, lf);
     },
     [
       { label: 'Batal', cls: 'btn-ghost' },
       {
-        label: 'Simpan Combo',
+        label: 'Simpan Pengaturan',
         cls: 'btn-blue',
         onClick: async () => {
           const ids = Array.from(document.querySelectorAll('input[name=mgw-cacc]:checked')).map((x) => x.value);
@@ -1983,7 +2188,7 @@ function openGwComboModal(existing, accounts) {
             allow_fusion: $('mgw-cfusion').checked,
           });
           await refreshState(true);
-          toast('Combo berhasil disimpan');
+          toast('Pengaturan jalur perusahaan disimpan');
           return true;
         },
       },
@@ -1993,25 +2198,32 @@ function openGwComboModal(existing, accounts) {
 
 function openGwAccountModal(existing) {
   openGatewayModal(
-    existing ? `Update Cookie — ${existing.label || existing.id}` : 'Import Cookie Akun muse.ai',
+    existing ? `Hubungkan Login Muse — ${existing.label || existing.id}` : 'Tambah Akun Login Muse Baru',
     (body) => {
-      const l1 = el('label', 'lbl', 'Label Akun / Brand');
+      const hint = el(
+        'p',
+        'muted small',
+        'Buka muse.ai di browser yang sudah login ke akun perusahaan ini, lalu tempel data Cookie sesi login-nya di kotak bawah. Data disimpan aman di server dan tidak akan pernah ditampilkan ulang.'
+      );
+      hint.style.marginTop = '0';
+
+      const l1 = el('label', 'lbl', 'Nama Perusahaan / Akun');
       const iLbl = el('input', 'in');
       iLbl.id = 'mgw-alabel';
       iLbl.value = existing?.label || '';
-      iLbl.placeholder = 'mis. Admin DJ';
+      iLbl.placeholder = 'Contoh: Admin DJ';
 
-      const l2 = el('label', 'lbl', 'Cookie Header String atau Cookie Export JSON');
+      const l2 = el('label', 'lbl', 'Tempel Data Cookie Sesi muse.ai');
       const iCk = el('textarea', 'in');
       iCk.id = 'mgw-acookies';
       iCk.rows = 4;
-      iCk.placeholder = 'hatch_sess=...; hatch_native_auth_device=...';
-      body.append(l1, iLbl, l2, iCk);
+      iCk.placeholder = 'Tempel teks cookie (hatch_sess=...) atau hasil ekspor ekstensi Cookie di sini';
+      body.append(hint, l1, iLbl, l2, iCk);
     },
     [
       { label: 'Batal', cls: 'btn-ghost' },
       {
-        label: 'Simpan Cookie',
+        label: 'Simpan Login',
         cls: 'btn-blue',
         onClick: async () => {
           await gwAction('account_save', {
@@ -2021,7 +2233,7 @@ function openGwAccountModal(existing) {
             enabled: true,
           });
           await refreshState(true);
-          toast('Cookie akun berhasil diperbarui');
+          toast('Login akun Muse berhasil disimpan');
           return true;
         },
       },
@@ -2029,32 +2241,106 @@ function openGwAccountModal(existing) {
   );
 }
 
-function openGwKeyModal(existing) {
+function openGwKeyModal(existing, combos = STATE.gateway?.combos || []) {
+  const brandList = combos.length
+    ? combos.map((c) => ({ val: c.name, label: friendlyBrand(c.name) }))
+    : [
+        { val: 'admin-dj', label: 'Admin DJ' },
+        { val: 'bikin-jingle', label: 'Bikin Jingle' },
+        { val: 'indovoiceover', label: 'Indovoiceover' },
+        { val: 'print-pose', label: 'Print & Pose' },
+      ];
+
   openGatewayModal(
-    existing ? `Atur Allow-List Key — ${existing.name}` : 'Buat API Key Baru',
+    existing ? `Atur Hak Akses — ${friendlyKeyName(existing.name)}` : 'Buat Akses Baru untuk Tim / Pimpinan',
     (body) => {
-      const l1 = el('label', 'lbl', 'Nama Key');
+      const l1 = el('label', 'lbl', 'Nama Pemegang Akses');
       const iN = el('input', 'in');
       iN.id = 'mgw-kname';
       iN.value = existing?.name || '';
-      const l2 = el('label', 'lbl', 'Catatan');
+      iN.placeholder = 'Contoh: manajer-sales';
+
+      const l2 = el('label', 'lbl', 'Keterangan Jabatan / Kegunaan (Opsional)');
       const iNote = el('input', 'in');
       iNote.id = 'mgw-knote';
       iNote.value = existing?.note || '';
-      const l3 = el('label', 'lbl', 'Allow-List Model / Combo (pisahkan koma; kosong = akses penuh)');
-      const iAllow = el('input', 'in');
-      iAllow.id = 'mgw-kallow';
-      iAllow.value = (existing?.allow || []).join(', ');
-      iAllow.placeholder = 'admin-dj, bikin-jingle';
-      body.append(l1, iN, l2, iNote, l3, iAllow);
+      iNote.placeholder = 'Contoh: Memantau divisi Admin DJ saja';
+
+      const l3 = el('label', 'lbl', 'Perusahaan Mana Saja yang Boleh Diakses?');
+      const currentAllow = Array.isArray(existing?.allow) ? existing.allow : [];
+      const isRestricted = currentAllow.length > 0;
+
+      const modeWrap = el('div');
+      modeWrap.style.display = 'flex';
+      modeWrap.style.flexDirection = 'column';
+      modeWrap.style.gap = '8px';
+      modeWrap.style.marginTop = '4px';
+
+      const rAllLbl = el('label', 'small');
+      rAllLbl.style.display = 'flex';
+      rAllLbl.style.gap = '8px';
+      rAllLbl.style.alignItems = 'center';
+      const rAll = document.createElement('input');
+      rAll.type = 'radio';
+      rAll.name = 'mgw-kmode';
+      rAll.value = 'all';
+      rAll.checked = !isRestricted;
+      rAllLbl.append(rAll, 'Boleh akses semua 4 perusahaan (Akses Penuh)');
+
+      const rSubLbl = el('label', 'small');
+      rSubLbl.style.display = 'flex';
+      rSubLbl.style.gap = '8px';
+      rSubLbl.style.alignItems = 'center';
+      const rSub = document.createElement('input');
+      rSub.type = 'radio';
+      rSub.name = 'mgw-kmode';
+      rSub.value = 'custom';
+      rSub.checked = isRestricted;
+      rSubLbl.append(rSub, 'Batasi hanya ke perusahaan tertentu yang dicentang:');
+
+      const chkBoxWrap = el('div');
+      chkBoxWrap.style.display = 'grid';
+      chkBoxWrap.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
+      chkBoxWrap.style.gap = '8px';
+      chkBoxWrap.style.padding = '10px 12px';
+      chkBoxWrap.style.borderRadius = '12px';
+      chkBoxWrap.style.background = 'var(--surface-subtle)';
+      chkBoxWrap.hidden = !isRestricted;
+
+      brandList.forEach((b) => {
+        const lb = el('label', 'small');
+        lb.style.display = 'flex';
+        lb.style.gap = '8px';
+        lb.style.alignItems = 'center';
+        const c = document.createElement('input');
+        c.type = 'checkbox';
+        c.name = 'mgw-kbrand';
+        c.value = b.val;
+        c.checked = currentAllow.includes(b.val);
+        lb.append(c, b.label);
+        chkBoxWrap.append(lb);
+      });
+
+      rAll.onchange = () => { chkBoxWrap.hidden = true; };
+      rSub.onchange = () => { chkBoxWrap.hidden = false; };
+
+      modeWrap.append(rAllLbl, rSubLbl, chkBoxWrap);
+      body.append(l1, iN, l2, iNote, l3, modeWrap);
     },
     [
       { label: 'Batal', cls: 'btn-ghost' },
       {
-        label: 'Simpan',
+        label: 'Simpan Hak Akses',
         cls: 'btn-blue',
         onClick: async () => {
-          const allow = $('mgw-kallow').value.split(',').map((s) => s.trim()).filter(Boolean);
+          const mode = document.querySelector('input[name=mgw-kmode]:checked')?.value || 'all';
+          const allow =
+            mode === 'all'
+              ? []
+              : Array.from(document.querySelectorAll('input[name=mgw-kbrand]:checked')).map((x) => x.value);
+          if (mode === 'custom' && allow.length === 0) {
+            throw new Error('Centang minimal 1 perusahaan, atau pilih "Boleh akses semua 4 perusahaan".');
+          }
           const out = await gwAction('key_save', {
             id: existing?.id || null,
             name: $('mgw-kname').value.trim(),
@@ -2063,9 +2349,36 @@ function openGwKeyModal(existing) {
           });
           await refreshState(true);
           if (out?.result?.api_key) {
-            toast(`Key baru dibuat: ${out.result.api_key} (salin sekarang, hanya tampil sekali)`);
+            setTimeout(() => {
+              openGatewayModal(
+                'Simpan Kode Akses Baru Ini',
+                (b2) => {
+                  b2.append(
+                    el('div', 'gw-warn-box', 'Salin kode di bawah sekarang. Demi keamanan, kode lengkap ini hanya ditampilkan satu kali ini saja.'),
+                    (() => {
+                      const inp = el('input', 'in gw-mono');
+                      inp.readOnly = true;
+                      inp.value = out.result.api_key;
+                      inp.onclick = () => inp.select();
+                      return inp;
+                    })()
+                  );
+                },
+                [
+                  {
+                    label: 'Salin Kode & Tutup',
+                    cls: 'btn-blue',
+                    onClick: async () => {
+                      await navigator.clipboard.writeText(out.result.api_key).catch(() => {});
+                      toast('Kode akses berhasil disalin');
+                      return true;
+                    },
+                  },
+                ]
+              );
+            }, 60);
           } else {
-            toast('Allow-list API key diperbarui');
+            toast('Hak akses berhasil diperbarui');
           }
           return true;
         },
@@ -2076,7 +2389,7 @@ function openGwKeyModal(existing) {
 
 $('btn-gw-new-combo')?.addEventListener('click', () => openGwComboModal(null, STATE.gateway?.accounts || []));
 $('btn-gw-new-acc')?.addEventListener('click', () => openGwAccountModal(null));
-$('btn-gw-new-key')?.addEventListener('click', () => openGwKeyModal(null));
+$('btn-gw-new-key')?.addEventListener('click', () => openGwKeyModal(null, STATE.gateway?.combos || []));
 
 $('btn-gwr-filter')?.addEventListener('click', async () => {
   try {
@@ -2086,7 +2399,7 @@ $('btn-gwr-filter')?.addEventListener('click', async () => {
       status: $('gwr-status').value,
     });
     renderGatewayRequestsTable(out?.result?.data || []);
-    toast('Filter audit log diterapkan');
+    toast('Riwayat aktivitas berhasil disaring');
   } catch (err) {
     toast(err.message);
   }
@@ -2097,14 +2410,14 @@ $('form-gw-task')?.addEventListener('submit', async (e) => {
   const btn = $('btn-gwt-submit');
   btn.disabled = true;
   try {
-    const out = await gwAction('submit_task', {
+    await gwAction('submit_task', {
       model: $('gwt-model').value,
       prompt: $('gwt-prompt').value.trim(),
       idempotency_key: $('gwt-idem').value.trim() || undefined,
     });
     $('gwt-prompt').value = '';
     await refreshState(true);
-    toast(`Task ${out?.result?.id || ''} dikirim (202) dengan webhook HMAC`);
+    toast('Tugas berhasil dijalankan! Hasilnya akan otomatis masuk begitu selesai.');
   } catch (err) {
     toast(err.message);
   } finally {
@@ -2115,17 +2428,20 @@ $('form-gw-task')?.addEventListener('submit', async (e) => {
 $('form-gw-chat')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('btn-gwc-send');
+  const origLabel = btn.textContent;
   btn.disabled = true;
+  btn.textContent = 'Menunggu balasan Muse...';
   try {
+    const chosenBrand = $('gwc-model').value;
     const out = await gwAction('chat_brand', {
-      model: $('gwc-model').value,
-      user: $('gwc-user').value.trim() || 'ceo-dashboard',
+      model: chosenBrand,
+      user: $('gwc-user').value.trim() || 'CEO',
       prompt: $('gwc-prompt').value.trim(),
     });
     const res = out?.result || {};
     const txt = res?.choices?.[0]?.message?.content || JSON.stringify(res, null, 2);
     $('gwc-output-card').hidden = false;
-    $('gwc-out-head').textContent = `Balasan ${$('gwc-model').value}`;
+    $('gwc-out-head').textContent = `Balasan dari ${friendlyBrand(chosenBrand)}`;
     $('gwc-out-text').textContent = txt;
     if (res.thread_url) {
       $('gwc-out-thread').hidden = false;
@@ -2137,6 +2453,7 @@ $('form-gw-chat')?.addEventListener('submit', async (e) => {
     toast(err.message);
   } finally {
     btn.disabled = false;
+    btn.replaceChildren(svgIcon('send'), origLabel || 'Kirim Pesan');
   }
 });
 
