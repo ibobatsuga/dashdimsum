@@ -2200,25 +2200,27 @@ function openGwAccountModal(existing) {
   openGatewayModal(
     existing ? `Hubungkan Login Muse — ${existing.label || existing.id}` : 'Tambah Akun Login Muse Baru',
     (body) => {
-      const hint = el(
-        'p',
-        'muted small',
-        'Buka muse.ai di browser yang sudah login ke akun perusahaan ini, lalu tempel data Cookie sesi login-nya di kotak bawah. Data disimpan aman di server dan tidak akan pernah ditampilkan ulang.'
+      const stepsBox = el('div', 'gw-warn-box');
+      stepsBox.style.marginTop = '0';
+      stepsBox.append(
+        el('strong', null, 'Cara mudah mengambil login dari muse.ai (cukup 30 detik):'),
+        el('div', 'small', '1. Di Chrome tempat akun Muse perusahaan ini sudah login, pasang ekstensi gratis "Cookie-Editor".'),
+        el('div', 'small', '2. Buka halaman muse.ai, klik ikon Cookie-Editor di pojok kanan atas Chrome → klik tombol "Export" (otomatis tersalin).'),
+        el('div', 'small', '3. Klik kotak di bawah ini → Paste (Ctrl+V / Cmd+V) → klik Simpan Login!')
       );
-      hint.style.marginTop = '0';
 
       const l1 = el('label', 'lbl', 'Nama Perusahaan / Akun');
       const iLbl = el('input', 'in');
       iLbl.id = 'mgw-alabel';
       iLbl.value = existing?.label || '';
-      iLbl.placeholder = 'Contoh: Admin DJ';
+      iLbl.placeholder = 'Contoh: Print & Pose';
 
-      const l2 = el('label', 'lbl', 'Tempel Data Cookie Sesi muse.ai');
+      const l2 = el('label', 'lbl', 'Tempel Hasil Export Cookie muse.ai di Sini');
       const iCk = el('textarea', 'in');
       iCk.id = 'mgw-acookies';
       iCk.rows = 4;
-      iCk.placeholder = 'Tempel teks cookie (hatch_sess=...) atau hasil ekspor ekstensi Cookie di sini';
-      body.append(hint, l1, iLbl, l2, iCk);
+      iCk.placeholder = 'Langsung Paste (Ctrl+V / Cmd+V) hasil Export dari Cookie-Editor di sini...';
+      body.append(stepsBox, l1, iLbl, l2, iCk);
     },
     [
       { label: 'Batal', cls: 'btn-ghost' },
