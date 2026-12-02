@@ -865,7 +865,7 @@ export default async function handler(req, res) {
         {
           id: crypto.randomUUID(),
           at: nowIso,
-          actor: 'IVO Gateway',
+          actor: 'Gateway',
           text: `Webhook ${eventName}: ${evRecord.model || evRecord.kind || 'task'} (${evRecord.taskId || '-'}) → ${String(evRecord.status || '').toUpperCase()}`,
         },
         ...(db.activity || []),
@@ -878,7 +878,7 @@ export default async function handler(req, res) {
         writeFiles.push({
           relPath: `results/GATEWAY_${safeModel}_${safeId}.md`,
           content: [
-            `# Hasil Tugas IVO Gateway — ${taskObj.model || taskObj.kind}`,
+            `# Hasil Tugas Gateway — ${taskObj.model || taskObj.kind}`,
             '',
             `- **Task ID:** \`${taskObj.id}\``,
             `- **Event Webhook:** \`${eventName}\` (${fmtWIB(nowIso)})`,

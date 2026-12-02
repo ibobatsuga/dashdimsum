@@ -319,7 +319,7 @@ const VIEW_TITLES = {
   media: 'Pustaka Media & Google Drive VPS-DIMSUM',
   laporan: 'Hasil Outreach & Laporan Muse',
   tim: 'Direktori 4 Muse (vps-dimsum)',
-  gateway: 'Pusat Koneksi & Kendali Muse',
+  gateway: 'Gateway',
 };
 
 function switchView(view) {
