@@ -141,6 +141,59 @@ function isAuthenticated(req) {
 
 // ---------------- InstaBox Remote Bridge ----------------
 
+async function ibxGetMachineStatus() {
+  if (!INSTABOX_API_KEY) return null;
+  const res = await fetch(`${INSTABOX_API_URL}/v1/machines/${INSTABOX_MACHINE_ID}`, {
+    headers: { 'X-API-Key': INSTABOX_API_KEY },
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+async function ibxWakeMachine(mode = 'resume') {
+  const action = mode === 'start' ? 'start' : 'resume';
+  const bucket = Math.floor(Date.now() / 10000);
+  const res = await fetch(`${INSTABOX_API_URL}/v1/machines/${INSTABOX_MACHINE_ID}/${action}`, {
+    method: 'POST',
+    headers: {
+      'X-API-Key': INSTABOX_API_KEY,
+      'Idempotency-Key': `dash-${action}-${INSTABOX_MACHINE_ID}-${bucket}`,
+      'Content-Type': 'application/json',
+    },
+    body: '{}',
+  });
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    const msg = errData?.error?.message || errData?.message || `InstaBox ${action} HTTP ${res.status}`;
+    if (errData?.error?.code === 'machine_cooldown') {
+      throw new Error(`Server vps-dimsum sedang jeda istirahat singkat paket gratis InstaBox: ${msg}`);
+    }
+    throw new Error(msg);
+  }
+  const deadline = Date.now() + 18000;
+  while (Date.now() < deadline) {
+    const st = await ibxGetMachineStatus();
+    if (st?.state === 'running' && st?.runtime?.ready !== false) {
+      return st;
+    }
+    await new Promise((r) => setTimeout(r, 600));
+  }
+  return ibxGetMachineStatus();
+}
+
+async function ibxExecOnce(cmd) {
+  const res = await fetch(`${INSTABOX_API_URL}/v1/machines/${INSTABOX_MACHINE_ID}/exec`, {
+    method: 'POST',
+    headers: {
+      'X-API-Key': INSTABOX_API_KEY,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ cmd }),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { res, data };
+}
+
 async function ibxExec(pythonScript, inputObj = {}) {
   if (!INSTABOX_API_KEY) {
     throw new Error('INSTABOX_API_KEY belum diset di Environment Variables Vercel.');
@@ -152,15 +205,12 @@ async function ibxExec(pythonScript, inputObj = {}) {
 
   let outcome = 'success';
   try {
-    const res = await fetch(`${INSTABOX_API_URL}/v1/machines/${INSTABOX_MACHINE_ID}/exec`, {
-      method: 'POST',
-      headers: {
-        'X-API-Key': INSTABOX_API_KEY,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ cmd }),
-    });
-    const data = await res.json();
+    let { res, data } = await ibxExecOnce(cmd);
+    const errMsg = String(data?.error?.message || data?.message || '');
+    if (!res.ok && /suspended|stopped|not running/i.test(errMsg)) {
+      await ibxWakeMachine(/stopped/i.test(errMsg) ? 'start' : 'resume');
+      ({ res, data } = await ibxExecOnce(cmd));
+    }
     if (!res.ok) {
       outcome = 'error';
       throw new Error(data?.error?.message || data?.message || `InstaBox HTTP ${res.status}`);
@@ -178,40 +228,45 @@ async function ibxExec(pythonScript, inputObj = {}) {
   }
 }
 
-async function ibxGetMachineStatus() {
-  if (!INSTABOX_API_KEY) return null;
-  const res = await fetch(`${INSTABOX_API_URL}/v1/machines/${INSTABOX_MACHINE_ID}`, {
-    headers: { 'X-API-Key': INSTABOX_API_KEY },
-  });
-  if (!res.ok) return null;
-  return res.json();
-}
-
 async function ibxPutFile(remotePath, buffer) {
-  const res = await fetch(
-    `${INSTABOX_API_URL}/v1/machines/${INSTABOX_MACHINE_ID}/files?path=${encodeURIComponent(remotePath)}`,
-    {
-      method: 'PUT',
-      headers: {
-        'X-API-Key': INSTABOX_API_KEY,
-        'Content-Type': 'application/octet-stream',
-      },
-      body: buffer,
-    }
-  );
+  const url = `${INSTABOX_API_URL}/v1/machines/${INSTABOX_MACHINE_ID}/files?path=${encodeURIComponent(remotePath)}`;
+  let res = await fetch(url, {
+    method: 'PUT',
+    headers: {
+      'X-API-Key': INSTABOX_API_KEY,
+      'Content-Type': 'application/octet-stream',
+    },
+    body: buffer,
+  });
   if (!res.ok) {
     const t = await res.text();
-    throw new Error(`Gagal menyimpan file ke VM (${res.status}): ${t.slice(0, 200)}`);
+    if (/suspended|stopped|not running/i.test(t)) {
+      await ibxWakeMachine(/stopped/i.test(t) ? 'start' : 'resume');
+      res = await fetch(url, {
+        method: 'PUT',
+        headers: {
+          'X-API-Key': INSTABOX_API_KEY,
+          'Content-Type': 'application/octet-stream',
+        },
+        body: buffer,
+      });
+    } else {
+      throw new Error(`Gagal menyimpan file ke VM (${res.status}): ${t.slice(0, 200)}`);
+    }
+  }
+  if (!res.ok) {
+    const t2 = await res.text();
+    throw new Error(`Gagal menyimpan file ke VM (${res.status}): ${t2.slice(0, 200)}`);
   }
 }
 
 async function ibxGetFile(remotePath) {
-  const res = await fetch(
-    `${INSTABOX_API_URL}/v1/machines/${INSTABOX_MACHINE_ID}/files/content?path=${encodeURIComponent(remotePath)}`,
-    {
-      headers: { 'X-API-Key': INSTABOX_API_KEY },
-    }
-  );
+  const url = `${INSTABOX_API_URL}/v1/machines/${INSTABOX_MACHINE_ID}/files/content?path=${encodeURIComponent(remotePath)}`;
+  let res = await fetch(url, { headers: { 'X-API-Key': INSTABOX_API_KEY } });
+  if (!res.ok && res.status === 409) {
+    await ibxWakeMachine('resume').catch(() => {});
+    res = await fetch(url, { headers: { 'X-API-Key': INSTABOX_API_KEY } });
+  }
   if (!res.ok) return null;
   const ab = await res.arrayBuffer();
   return Buffer.from(ab);
@@ -904,10 +959,13 @@ export default async function handler(req, res) {
 
     // 4. Full Dashboard State
     if (pathname === '/api/state' && req.method === 'GET') {
-      const [vmStatus, synced] = await Promise.all([
+      let [vmStatus, synced] = await Promise.all([
         ibxGetMachineStatus(),
         ibxExec(PY_SYNC_STATE, { defaultFolderId: GDRIVE_FOLDER_ID }),
       ]);
+      if (vmStatus && vmStatus.state !== 'running') {
+        vmStatus = (await ibxGetMachineStatus()) || vmStatus;
+      }
 
       const { db, secretsMeta, agentFiles, results, reports, kanbanMd, disk, gateway } = synced;
       const campaignsMap = ensureAllCampaigns(db);
