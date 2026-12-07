@@ -91,7 +91,14 @@ const MUSE_AGENTS = [
     peran: 'Pekerja · Campaign materi visual & katalog klien',
     agentFile: 'print-and-pose.md',
     warna: '#f4a261',
-    databaseFolders: [],
+    databaseFolders: [
+      {
+        kind: 'sheet',
+        label: 'Google Sheet PNP (Tab: DATA SCRAPPING CAFE JOGJA, CAFE OUTREACH RESPONSES, PNP RECEIPT PRICELIST, event)',
+        id: '1GGgI14Oua0Ctm2fNkWEp9tvtSv7vJOgD3XQeIXdseL4',
+        url: 'https://docs.google.com/spreadsheets/d/1GGgI14Oua0Ctm2fNkWEp9tvtSv7vJOgD3XQeIXdseL4/edit?gid=717563753#gid=717563753',
+      },
+    ],
   },
 ];
 
@@ -644,14 +651,15 @@ function renderCampaignMarkdown(agent, camp, mediaItem) {
   lines.push('## Sumber Database Leads Google Drive Resmi (Dashboard CEO)', '');
   if (dbFolders.length) {
     dbFolders.forEach((f) => {
-      lines.push(`- **${f.label}:** ${f.url} (Folder ID: \`${f.id}\`)`);
+      const idLbl = f.kind === 'sheet' ? 'Sheet ID' : 'Folder ID';
+      lines.push(`- **${f.label}:** ${f.url} (${idLbl}: \`${f.id}\`)`);
     });
     lines.push(
-      '- **Aturan Database:** Gunakan seluruh Google Sheet / file `.xlsx` / `.csv` di dalam folder Google Drive di atas sebagai sumber resmi database leads campaign ini. Wajib lakukan pengecekan anti-duplikat terhadap log pengiriman sebelumnya agar tidak ada kontak yang dikirimi berulang, dan lewati baris contoh.',
+      '- **Aturan Database:** Gunakan Google Sheet / file `.xlsx` / `.csv` pada sumber resmi di atas sebagai database leads campaign ini. Wajib lakukan pengecekan anti-duplikat terhadap log pengiriman & tab respons sebelumnya agar tidak ada kontak yang dikirimi berulang, dan lewati baris contoh.',
       ''
     );
   } else {
-    lines.push('- Belum ada folder database Google Drive tambahan yang ditautkan dari Dashboard untuk unit ini.', '');
+    lines.push('- Belum ada sumber database Google Drive tambahan yang ditautkan dari Dashboard untuk unit ini.', '');
   }
 
   lines.push(
@@ -674,7 +682,10 @@ function buildKanbanMarkdown(campaignsMap, mediaList, agentFiles = {}) {
     const stTag = c.status === 'paused' ? 'PAUSED / HOLD' : c.status === 'stopped' ? 'STOPPED' : 'RUNNING';
     const mediaInfo = m ? `Media: ${m.fileName} (Drive VPS-DIMSUM)` : 'Media bawaan Muse';
     const capInfo = c.caption?.trim() ? `Caption diperbarui (${c.caption.trim().length} kar)` : 'Caption bawaan Muse';
-    const dbCount = Array.isArray(a.databaseFolders) && a.databaseFolders.length ? ` · Database Drive: ${a.databaseFolders.length} folder` : '';
+    const dbCount =
+      Array.isArray(a.databaseFolders) && a.databaseFolders.length
+        ? ` · Database Drive: ${a.databaseFolders.length} ${a.databaseFolders[0].kind === 'sheet' ? 'Sheet' : 'folder'}`
+        : '';
     const seen = agentFiles?.[a.agentFile] ? 'Aktif cek tiap jam' : 'Terhubung';
     return `- **${a.nama}** (\`#${a.code}\`) — Status Campaign: **${stTag}** · ${capInfo} · ${mediaInfo}${dbCount} · Agent: ${seen} → \`/data/workspace/campaigns/${a.fileKey}.md\``;
   });
