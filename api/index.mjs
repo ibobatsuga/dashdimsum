@@ -24,6 +24,18 @@ const MUSE_AGENTS = [
     peran: 'Pekerja · Campaign penawaran & outreach klien',
     agentFile: 'admin-dj.md',
     warna: '#4d7ce0',
+    databaseFolders: [
+      {
+        label: 'SSC : AGENT SCRAPPING (Rental DJ)',
+        id: '1blTbvdgvsUJ5R1hLkA_7225B5aOtrWIG',
+        url: 'https://drive.google.com/drive/folders/1blTbvdgvsUJ5R1hLkA_7225B5aOtrWIG?usp=drive_link',
+      },
+      {
+        label: 'DATABASE CLIENT (Rental DJ)',
+        id: '1BGpwu1upkJP6SrFob2WDFJuB-J95r0-0',
+        url: 'https://drive.google.com/drive/folders/1BGpwu1upkJP6SrFob2WDFJuB-J95r0-0?usp=drive_link',
+      },
+    ],
   },
   {
     id: 'jingle',
@@ -36,6 +48,18 @@ const MUSE_AGENTS = [
     peran: 'Pekerja · Campaign penawaran jingle & audio klien',
     agentFile: 'bikin-jingle.md',
     warna: '#9b87d6',
+    databaseFolders: [
+      {
+        label: 'BJ : AGENT SCRAPPING (Bikin Jingle)',
+        id: '1d_S5bWcH1BCyeM-TX7ooRmuR4JVkwrcw',
+        url: 'https://drive.google.com/drive/folders/1d_S5bWcH1BCyeM-TX7ooRmuR4JVkwrcw?usp=drive_link',
+      },
+      {
+        label: 'BJ : AGENT SCRAPPING 2 (Bikin Jingle)',
+        id: '1sc-Ymio7KUZU80DrDuieIwUJt8fJ086u',
+        url: 'https://drive.google.com/drive/folders/1sc-Ymio7KUZU80DrDuieIwUJt8fJ086u?usp=drive_link',
+      },
+    ],
   },
   {
     id: 'indovoiceover',
@@ -48,6 +72,13 @@ const MUSE_AGENTS = [
     peran: 'Pekerja · Campaign voiceover & follow-up leads',
     agentFile: 'indovoiceover.md',
     warna: '#ff669e',
+    databaseFolders: [
+      {
+        label: 'IVO ACADEMY : DATABASE',
+        id: '1-woqJ00ROohwl_JPRZXiazbAxpD9EwBN',
+        url: 'https://drive.google.com/drive/folders/1-woqJ00ROohwl_JPRZXiazbAxpD9EwBN?usp=drive_link',
+      },
+    ],
   },
   {
     id: 'printpose',
@@ -60,6 +91,7 @@ const MUSE_AGENTS = [
     peran: 'Pekerja · Campaign materi visual & katalog klien',
     agentFile: 'print-and-pose.md',
     warna: '#f4a261',
+    databaseFolders: [],
   },
 ];
 
@@ -608,6 +640,20 @@ function renderCampaignMarkdown(agent, camp, mediaItem) {
     );
   }
 
+  const dbFolders = Array.isArray(agent.databaseFolders) ? agent.databaseFolders : [];
+  lines.push('## Sumber Database Leads Google Drive Resmi (Dashboard CEO)', '');
+  if (dbFolders.length) {
+    dbFolders.forEach((f) => {
+      lines.push(`- **${f.label}:** ${f.url} (Folder ID: \`${f.id}\`)`);
+    });
+    lines.push(
+      '- **Aturan Database:** Gunakan seluruh Google Sheet / file `.xlsx` / `.csv` di dalam folder Google Drive di atas sebagai sumber resmi database leads campaign ini. Wajib lakukan pengecekan anti-duplikat terhadap log pengiriman sebelumnya agar tidak ada kontak yang dikirimi berulang, dan lewati baris contoh.',
+      ''
+    );
+  } else {
+    lines.push('- Belum ada folder database Google Drive tambahan yang ditautkan dari Dashboard untuk unit ini.', '');
+  }
+
   lines.push(
     '## Aturan Wajib bagi Muse (' + agent.nama + ')',
     '',
@@ -628,8 +674,9 @@ function buildKanbanMarkdown(campaignsMap, mediaList, agentFiles = {}) {
     const stTag = c.status === 'paused' ? 'PAUSED / HOLD' : c.status === 'stopped' ? 'STOPPED' : 'RUNNING';
     const mediaInfo = m ? `Media: ${m.fileName} (Drive VPS-DIMSUM)` : 'Media bawaan Muse';
     const capInfo = c.caption?.trim() ? `Caption diperbarui (${c.caption.trim().length} kar)` : 'Caption bawaan Muse';
+    const dbCount = Array.isArray(a.databaseFolders) && a.databaseFolders.length ? ` · Database Drive: ${a.databaseFolders.length} folder` : '';
     const seen = agentFiles?.[a.agentFile] ? 'Aktif cek tiap jam' : 'Terhubung';
-    return `- **${a.nama}** (\`#${a.code}\`) — Status Campaign: **${stTag}** · ${capInfo} · ${mediaInfo} · Agent: ${seen} → \`/data/workspace/campaigns/${a.fileKey}.md\``;
+    return `- **${a.nama}** (\`#${a.code}\`) — Status Campaign: **${stTag}** · ${capInfo} · ${mediaInfo}${dbCount} · Agent: ${seen} → \`/data/workspace/campaigns/${a.fileKey}.md\``;
   });
 
   return [
