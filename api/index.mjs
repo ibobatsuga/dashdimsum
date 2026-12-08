@@ -100,6 +100,34 @@ const MUSE_AGENTS = [
       },
     ],
   },
+  {
+    id: 'instadeck',
+    code: 'MUSE-05',
+    fileKey: 'INSTADECK',
+    prefix: 'instadeck',
+    nama: 'Instadeck',
+    jenis: 'Pekerja',
+    divisi: 'Pekerja',
+    peran: 'Pekerja · Campaign outreach & akuisisi klien Instadeck',
+    agentFile: 'instadeck.md',
+    warna: '#10b981',
+    defaultStatus: 'paused',
+    databaseFolders: [],
+  },
+  {
+    id: 'fluxy',
+    code: 'MUSE-06',
+    fileKey: 'FLUXY',
+    prefix: 'fluxy',
+    nama: 'Fluxy',
+    jenis: 'Pekerja',
+    divisi: 'Pekerja',
+    peran: 'Pekerja · Campaign outreach & akuisisi klien Fluxy',
+    agentFile: 'fluxy.md',
+    warna: '#06b6d4',
+    defaultStatus: 'paused',
+    databaseFolders: [],
+  },
 ];
 
 function sha256(s) {
@@ -139,7 +167,7 @@ function defaultCampaignFor(agent) {
     agentId: agent.id,
     code: agent.code,
     fileKey: agent.fileKey,
-    status: 'running', // 'running' | 'paused' | 'stopped'
+    status: agent.defaultStatus || 'running', // 'running' | 'paused' | 'stopped'
     channels: ['WhatsApp', 'Email', 'Instagram'],
     caption: '',
     mediaId: null,
@@ -697,11 +725,11 @@ function buildKanbanMarkdown(campaignsMap, mediaList, agentFiles = {}) {
     `Update terakhir: ${fmtWIB(new Date().toISOString())} (disinkronkan otomatis dari Dashboard CEO)`,
     `Folder Google Drive Media Campaign (VPS-DIMSUM): ${GDRIVE_FOLDER_URL}`,
     '',
-    '## KONTROL CAMPAIGN 4 MUSE',
+    `## KONTROL CAMPAIGN ${MUSE_AGENTS.length} MUSE`,
     ...rows,
     '',
     '## PROTOKOL WAJIB TIAP JAM (MENIT :00 WIB)',
-    '- Setiap Pekerja wajib mengecek file `/data/workspace/campaigns/<KODE>.md` miliknya (`ADMINDJ.md`, `JINGLE.md`, `INDOVOICEOVER.md`, `PRINTPOSE.md`).',
+    '- Setiap Pekerja wajib mengecek file `/data/workspace/campaigns/<KODE>.md` miliknya (`ADMINDJ.md`, `JINGLE.md`, `INDOVOICEOVER.md`, `PRINTPOSE.md`, `INSTADECK.md`, `FLUXY.md`).',
     '- Bila status `PAUSED / HOLD` atau `STOPPED`, hentikan/tahan pengiriman keluar (Email/WA/IG) sampai CEO mengubah kembali ke `RUNNING`.',
     '- Bila CEO mengganti caption atau gambar campaign di Dashboard, langsung gunakan versi terbaru tersebut.',
     '- **WhatsApp Bergambar Wajib via `pokobot_send_whatsapp_file`:** Bila campaign memiliki Media/Gambar Aktif, kirim foto + caption langsung lewat `pokobot_send_whatsapp_file` (pakai Base64 data URI dari file lokal VM, JPEG ≤ 4 MB) — **DILARANG** hanya mengirim teks `pokobot_send_whatsapp_message` dengan link Google Drive.',
@@ -1174,8 +1202,8 @@ export default async function handler(req, res) {
       });
 
       const actionDesc = body.status
-        ? `Mengubah status campaign ${targetId === 'all' ? 'Semua 4 Muse' : agentMeta(targetId).nama} → ${body.status.toUpperCase()}`
-        : `Menyimpan perubahan materi campaign ${targetId === 'all' ? 'Semua 4 Muse' : agentMeta(targetId).nama}`;
+        ? `Mengubah status campaign ${targetId === 'all' ? `Semua ${MUSE_AGENTS.length} Muse` : agentMeta(targetId).nama} → ${body.status.toUpperCase()}`
+        : `Menyimpan perubahan materi campaign ${targetId === 'all' ? `Semua ${MUSE_AGENTS.length} Muse` : agentMeta(targetId).nama}`;
 
       db.activity = [
         {

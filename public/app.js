@@ -110,13 +110,14 @@ function initials(name) {
 
 function agentById(id) {
   if (id === 'all') {
+    const n = STATE.agents.length || 6;
     return {
       id: 'all',
-      code: 'ALL-4',
+      code: `ALL-${n}`,
       nama: 'Semua Muse (Gabungan)',
-      jenis: '4 Pekerja',
-      divisi: '4 Pekerja',
-      peran: 'Pekerja · Kontrol serentak seluruh 4 Muse',
+      jenis: `${n} Pekerja`,
+      divisi: `${n} Pekerja`,
+      peran: `Pekerja · Kontrol serentak seluruh ${n} Muse`,
       warna: '#2d3748',
     };
   }
@@ -145,7 +146,7 @@ function getSavedCampaignFor(agentId) {
     const sameMed = list.length > 0 && list.every((c) => (c.mediaId || null) === firstMed);
     return {
       agentId: 'all',
-      code: 'ALL-4',
+      code: `ALL-${STATE.agents.length || 6}`,
       status: allRunning ? 'running' : allStopped ? 'stopped' : 'paused',
       caption: sameCap ? firstCap : '',
       mediaId: sameMed ? firstMed : null,
@@ -362,9 +363,10 @@ async function refreshState(silent = false) {
 $('btn-refresh').addEventListener('click', () => refreshState(false));
 
 function populateSelects() {
+  const n = STATE.agents.length || 6;
   const keepFilter = $('f-agent').value;
   $('f-agent').replaceChildren(
-    new Option('Semua Muse (4)', ''),
+    new Option(`Semua Muse (${n})`, ''),
     ...STATE.agents.map((a) => new Option(a.nama, a.id))
   );
   $('f-agent').value = keepFilter;
@@ -372,7 +374,7 @@ function populateSelects() {
   const keepUploadTarget = $('u-agent').value;
   $('u-agent').replaceChildren(
     ...STATE.agents.map((a) => new Option(`Pasang ke ${a.nama} (#${a.code})`, a.id)),
-    new Option('Pasang ke Semua 4 Muse Serentak (#ALL-4)', 'all'),
+    new Option(`Pasang ke Semua ${n} Muse Serentak (#ALL-${n})`, 'all'),
     new Option('Simpan ke Pustaka Google Drive Saja', 'library_only')
   );
   if (keepUploadTarget) $('u-agent').value = keepUploadTarget;
@@ -587,7 +589,7 @@ async function quickSetCampaignStatus(targetId, nextStatus, triggerBtn = null) {
       method: 'PATCH',
       json: { status: nextStatus },
     });
-    const labelName = targetId === 'all' ? 'Semua 4 Muse' : agentById(targetId).nama;
+    const labelName = targetId === 'all' ? `Semua ${STATE.agents.length || 6} Muse` : agentById(targetId).nama;
     await refreshState(true);
     toast(
       nextStatus === 'running'
@@ -624,7 +626,7 @@ function renderActionCenter() {
     {
       id: 'all',
       nama: 'Semua Muse (Gabungan)',
-      peran: 'Pekerja · Kontrol serentak campaign 4 Muse',
+      peran: `Pekerja · Kontrol serentak campaign ${STATE.agents.length || 6} Muse`,
       warna: '#2d3748',
       status: allSaved.status,
       ratio: `${totalDoneRep}/${totalRep}`,
@@ -954,7 +956,7 @@ $('btn-camp-save').addEventListener('click', async () => {
 
     resetDraftFor(targetId);
     await refreshState(true);
-    const labelName = targetId === 'all' ? 'Semua 4 Muse' : agentById(targetId).nama;
+    const labelName = targetId === 'all' ? `Semua ${STATE.agents.length || 6} Muse` : agentById(targetId).nama;
     toast(`Campaign ${labelName} berhasil disimpan & disinkronkan!`);
   } catch (err) {
     toast('Gagal menyimpan campaign: ' + err.message);
@@ -1080,6 +1082,8 @@ function detectReportAgent(name, preview = '') {
   if (s.includes('jingle')) return 'Bikin Jingle';
   if (s.includes('indovoiceover') || s.includes('voiceover')) return 'Indovoiceover';
   if (s.includes('printpose') || s.includes('print')) return 'Print & Pose';
+  if (s.includes('instadeck')) return 'Instadeck';
+  if (s.includes('fluxy')) return 'Fluxy';
   return 'Tim Muse';
 }
 
@@ -1527,6 +1531,8 @@ const BRAND_DISPLAY = {
   'bikin-jingle': 'Bikin Jingle',
   indovoiceover: 'Indovoiceover',
   'print-pose': 'Print & Pose',
+  instadeck: 'Instadeck',
+  fluxy: 'Fluxy',
   'muse-chat': 'Muse Chat Umum',
   'muse-spark-1.3': 'Muse Spark (Cepat)',
   'muse-image': 'Buat Gambar (Muse Image)',
@@ -1777,7 +1783,7 @@ function renderGateway() {
             bEdit.type = 'button';
             bEdit.onclick = () => openGwComboModal(c, accounts);
             acts.append(bEdit);
-            if (!['admin-dj', 'bikin-jingle', 'indovoiceover', 'print-pose'].includes(c.name)) {
+            if (!['admin-dj', 'bikin-jingle', 'indovoiceover', 'print-pose', 'instadeck', 'fluxy'].includes(c.name)) {
               const bDel = el('button', 'btn btn-sm btn-ghost', 'Hapus');
               bDel.type = 'button';
               bDel.onclick = () => confirmDeleteCombo(c);
@@ -1921,6 +1927,8 @@ function renderGateway() {
         { val: 'bikin-jingle', label: 'Bikin Jingle' },
         { val: 'indovoiceover', label: 'Indovoiceover' },
         { val: 'print-pose', label: 'Print & Pose' },
+        { val: 'instadeck', label: 'Instadeck' },
+        { val: 'fluxy', label: 'Fluxy' },
       ];
 
   const taskTargetOptions = [
@@ -2251,6 +2259,8 @@ function openGwKeyModal(existing, combos = STATE.gateway?.combos || []) {
         { val: 'bikin-jingle', label: 'Bikin Jingle' },
         { val: 'indovoiceover', label: 'Indovoiceover' },
         { val: 'print-pose', label: 'Print & Pose' },
+        { val: 'instadeck', label: 'Instadeck' },
+        { val: 'fluxy', label: 'Fluxy' },
       ];
 
   openGatewayModal(
