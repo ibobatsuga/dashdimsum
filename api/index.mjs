@@ -668,7 +668,8 @@ function renderCampaignMarkdown(agent, camp, mediaItem) {
     `1. Setiap cek berkala tiap jam (menit \`:00\`) dan sebelum mengirim campaign keluar (Email / WhatsApp / Instagram DM), baca file \`/data/workspace/campaigns/${agent.fileKey}.md\` ini terlebih dahulu.`,
     '2. Jika status **PAUSED / HOLD** atau **STOPPED**, tahan seluruh pengiriman keluar.',
     '3. Jika ada **Caption** atau **Media/Gambar** di atas, gunakan versi terbaru tersebut untuk pengiriman ke calon klien/leads.',
-    `4. Tetap kirim laporan hasil outreach yang sudah dikerjakan (\`SELESAI_${agent.fileKey}_YYYY-MM-DD_<topik>.md\`) dan rencana berikutnya (\`RENCANA_${agent.fileKey}_YYYY-MM-DD_<topik>.md\`) ke \`/data/workspace/reports/\`.`,
+    '4. **ATURAN WAJIB KIRIM GAMBAR WHATSAPP (PokoBot):** Jika ada **Media/Gambar Campaign Aktif**, pengiriman WhatsApp **WAJIB** menggunakan tool **`pokobot_send_whatsapp_file`** (bukan `pokobot_send_whatsapp_message`) dengan `fileUrl` berisi **Base64 data URI** (`data:image/jpeg;base64,...` atau `data:image/png;base64,...`) yang diambil dari file di **Path Lokal VM** (jika ukuran > 4 MB, kompres dulu menjadi salinan JPEG lebar 1080 px kualitas ~85 tanpa mengubah file asli), isi `mimetype`, `filename`, `caption` (teks Caption Campaign Aktif **tanpa** menempelkan link Google Drive), dan `session: "default"`. **DILARANG** mengirim WhatsApp teks saja yang hanya menempelkan link `drive.google.com` sehingga gambar tidak tampil di chat penerima.',
+    `5. Tetap kirim laporan hasil outreach yang sudah dikerjakan (\`SELESAI_${agent.fileKey}_YYYY-MM-DD_<topik>.md\`) dan rencana berikutnya (\`RENCANA_${agent.fileKey}_YYYY-MM-DD_<topik>.md\`) ke \`/data/workspace/reports/\`.`,
     ''
   );
 
@@ -703,6 +704,7 @@ function buildKanbanMarkdown(campaignsMap, mediaList, agentFiles = {}) {
     '- Setiap Pekerja wajib mengecek file `/data/workspace/campaigns/<KODE>.md` miliknya (`ADMINDJ.md`, `JINGLE.md`, `INDOVOICEOVER.md`, `PRINTPOSE.md`).',
     '- Bila status `PAUSED / HOLD` atau `STOPPED`, hentikan/tahan pengiriman keluar (Email/WA/IG) sampai CEO mengubah kembali ke `RUNNING`.',
     '- Bila CEO mengganti caption atau gambar campaign di Dashboard, langsung gunakan versi terbaru tersebut.',
+    '- **WhatsApp Bergambar Wajib via `pokobot_send_whatsapp_file`:** Bila campaign memiliki Media/Gambar Aktif, kirim foto + caption langsung lewat `pokobot_send_whatsapp_file` (pakai Base64 data URI dari file lokal VM, JPEG ≤ 4 MB) — **DILARANG** hanya mengirim teks `pokobot_send_whatsapp_message` dengan link Google Drive.',
     '- Laporan outreach yang sudah dikerjakan (`SELESAI_...`) & rencana ke depan (`RENCANA_...`) tetap dikirim ke `/data/workspace/reports/`.',
     '',
   ].join('\n');
