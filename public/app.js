@@ -1713,7 +1713,7 @@ function renderGateway() {
     );
   }
 
-  // 1. Kartu 4 Perusahaan (Combos)
+  // 1. Kartu 6 Perusahaan (Combos)
   const combosBox = $('gw-combos-list');
   if (combosBox) {
     combosBox.replaceChildren(
@@ -1890,7 +1890,7 @@ function renderGateway() {
             if (Array.isArray(k.allow) && k.allow.length) {
               k.allow.forEach((m) => tdAllow.append(el('span', 'chip c-in-progress', friendlyBrand(m)), ' '));
             } else {
-              tdAllow.append(el('span', 'chip c-done', 'Semua 4 Perusahaan'));
+              tdAllow.append(el('span', 'chip c-done', 'Semua 6 Perusahaan'));
             }
             const tdStatus = el('td');
             tdStatus.append(el('span', `chip ${k.revoked ? 'c-stopped' : 'c-done'}`, k.revoked ? 'Dibekukan' : 'Aktif'));
@@ -2297,7 +2297,7 @@ function openGwKeyModal(existing, combos = STATE.gateway?.combos || []) {
       rAll.name = 'mgw-kmode';
       rAll.value = 'all';
       rAll.checked = !isRestricted;
-      rAllLbl.append(rAll, 'Boleh akses semua 4 perusahaan (Akses Penuh)');
+      rAllLbl.append(rAll, 'Boleh akses semua 6 perusahaan (Akses Penuh)');
 
       const rSubLbl = el('label', 'small');
       rSubLbl.style.display = 'flex';
@@ -2351,7 +2351,7 @@ function openGwKeyModal(existing, combos = STATE.gateway?.combos || []) {
               ? []
               : Array.from(document.querySelectorAll('input[name=mgw-kbrand]:checked')).map((x) => x.value);
           if (mode === 'custom' && allow.length === 0) {
-            throw new Error('Centang minimal 1 perusahaan, atau pilih "Boleh akses semua 4 perusahaan".');
+            throw new Error('Centang minimal 1 perusahaan, atau pilih "Boleh akses semua 6 perusahaan".');
           }
           const out = await gwAction('key_save', {
             id: existing?.id || null,

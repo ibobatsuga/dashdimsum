@@ -1152,7 +1152,7 @@ export default async function handler(req, res) {
       return res.end(buf);
     }
 
-    // 6. Update Campaign (1 Muse OR 'all' 4 Muse: status Start/Pause/Stop, caption, single active image/video, channels)
+    // 6. Update Campaign (1 Muse OR 'all' 6 Muse: status Start/Pause/Stop, caption, single active image/video, channels)
     const campMatch = pathname.match(/^\/api\/campaigns\/([^/]+)$/);
     if (campMatch && req.method === 'PATCH') {
       const targetId = campMatch[1];
