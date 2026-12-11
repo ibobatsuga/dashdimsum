@@ -697,7 +697,8 @@ function renderCampaignMarkdown(agent, camp, mediaItem) {
     '2. Jika status **PAUSED / HOLD** atau **STOPPED**, tahan seluruh pengiriman keluar.',
     '3. Jika ada **Caption** atau **Media/Gambar** di atas, gunakan versi terbaru tersebut untuk pengiriman ke calon klien/leads.',
     '4. **ATURAN WAJIB KIRIM GAMBAR WHATSAPP (PokoBot):** Jika ada **Media/Gambar Campaign Aktif**, pengiriman WhatsApp **WAJIB** menggunakan tool **`pokobot_send_whatsapp_file`** (bukan `pokobot_send_whatsapp_message`) dengan `fileUrl` berisi **Base64 data URI** (`data:image/jpeg;base64,...` atau `data:image/png;base64,...`) yang diambil dari file di **Path Lokal VM** (jika ukuran > 4 MB, kompres dulu menjadi salinan JPEG lebar 1080 px kualitas ~85 tanpa mengubah file asli), isi `mimetype`, `filename`, `caption` (teks Caption Campaign Aktif **tanpa** menempelkan link Google Drive), dan `session: "default"`. **DILARANG** mengirim WhatsApp teks saja yang hanya menempelkan link `drive.google.com` sehingga gambar tidak tampil di chat penerima.',
-    `5. Tetap kirim laporan hasil outreach yang sudah dikerjakan (\`SELESAI_${agent.fileKey}_YYYY-MM-DD_<topik>.md\`) dan rencana berikutnya (\`RENCANA_${agent.fileKey}_YYYY-MM-DD_<topik>.md\`) ke \`/data/workspace/reports/\`.`,
+    '5. **ATURAN WAJIB DATABASE LEADS HARIAN DI GOOGLE DRIVE:** Pencarian leads baru wajib memiliki **No. WhatsApp, Email, Instagram, dan URL Sumber yang jelas**, dan **WAJIB disimpan & di-append setiap hari ke SATU Google Sheet Master tetap di Google Drive** unit masing-masing (JANGAN membuat file Google Sheet baru setiap hari; wajib cek anti-duplikat terlebih dahulu).',
+    `6. Tetap kirim laporan hasil outreach yang sudah dikerjakan (\`SELESAI_${agent.fileKey}_YYYY-MM-DD_<topik>.md\`) dan rencana berikutnya (\`RENCANA_${agent.fileKey}_YYYY-MM-DD_<topik>.md\`) ke \`/data/workspace/reports/\`.`,
     ''
   );
 
