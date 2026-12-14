@@ -349,7 +349,12 @@ CC = os.path.join(WS, ".command-center")
 DB_FILE = os.path.join(CC, "db.json")
 SEC_FILE = os.path.join(CC, "secrets.json")
 
-for d in [WS, CC, f"{WS}/campaigns", f"{WS}/media", f"{WS}/agents", f"{WS}/results", f"{WS}/reports"]:
+for d in [
+    WS, CC, f"{WS}/campaigns", f"{WS}/media", f"{WS}/agents", f"{WS}/results", f"{WS}/reports",
+    f"{WS}/chat", f"{WS}/questions", f"{WS}/questions/answered",
+    f"{WS}/tasks/inbox", f"{WS}/tasks/in-progress", f"{WS}/tasks/done",
+    f"{WS}/outbox/wa", f"{WS}/outbox/wa-sent", f"{WS}/outbox/wa-failed",
+]:
     os.makedirs(d, exist_ok=True)
 try:
     os.chmod(CC, 0o700)
@@ -471,6 +476,23 @@ disk = {
     "usedBytes": stv.f_frsize * (stv.f_blocks - stv.f_bavail)
 }
 
+def count_files(sub, ext=".json"):
+    d = os.path.join(WS, sub)
+    if not os.path.isdir(d):
+        return 0
+    return sum(1 for fn in os.listdir(d) if not fn.startswith(".") and (not ext or fn.lower().endswith(ext)))
+
+questions_open = [x for x in scan_outputs("questions") if x["name"].lower() != "readme.md"]
+questions_answered = [x for x in scan_outputs("questions/answered")[:30] if x["name"].lower() != "readme.md"]
+chat_replies = [x for x in scan_outputs("chat") if x["name"].lower() != "readme.md"]
+inbox_tasks = scan_outputs("tasks/inbox")
+inprog_tasks = scan_outputs("tasks/in-progress")
+wa_outbox = {
+    "queued": count_files("outbox/wa", ".json"),
+    "sent": count_files("outbox/wa-sent", ".json"),
+    "failed": count_files("outbox/wa-failed", ".json"),
+}
+
 print(json.dumps({
     "db": db,
     "secretsMeta": {
@@ -489,6 +511,12 @@ print(json.dumps({
     "agentFiles": agent_files,
     "results": scan_outputs("results"),
     "reports": scan_outputs("reports"),
+    "questions": questions_open,
+    "answeredQuestions": questions_answered,
+    "chatReplies": chat_replies,
+    "inboxTasks": inbox_tasks,
+    "inProgressTasks": inprog_tasks,
+    "waOutbox": wa_outbox,
     "kanbanMd": kanban_md,
     "disk": disk,
     "gateway": gw
@@ -1056,7 +1084,22 @@ export default async function handler(req, res) {
         vmStatus = (await ibxGetMachineStatus()) || vmStatus;
       }
 
-      const { db, secretsMeta, agentFiles, results, reports, kanbanMd, disk, gateway } = synced;
+      const {
+        db,
+        secretsMeta,
+        agentFiles,
+        results,
+        reports,
+        questions,
+        answeredQuestions,
+        chatReplies,
+        inboxTasks,
+        inProgressTasks,
+        waOutbox,
+        kanbanMd,
+        disk,
+        gateway,
+      } = synced;
       const campaignsMap = ensureAllCampaigns(db);
       const mediaWithPreview = (db.media || []).map((m) => ({
         ...m,
@@ -1096,6 +1139,14 @@ export default async function handler(req, res) {
         media: mediaWithPreview,
         results: results || [],
         reports: reports || [],
+        control: {
+          questions: questions || [],
+          answeredQuestions: answeredQuestions || [],
+          chatReplies: chatReplies || [],
+          inboxTasks: inboxTasks || [],
+          inProgressTasks: inProgressTasks || [],
+          waOutbox: waOutbox || { queued: 0, sent: 0, failed: 0 },
+        },
         kanbanMd: kanbanMd || '',
         activity: (db.activity || []).slice(0, 30),
         drive: {
@@ -1565,6 +1616,377 @@ print('{"ok": true}')
       return send(res, 200, { ok: true, totalPending: pending.length, synced: okCount, errors });
     }
 
+    // 11b. Direct Control & Approval Channel (Works 100% Without Old Laptop Browser)
+    if (pathname === '/api/control/answer' && req.method === 'POST') {
+      const body = await readJson(req);
+      const questionFile = String(body.questionFile || '').replace(/[/\\]/g, '').trim();
+      const answerText = String(body.answerText || '').trim();
+      const decision = String(body.decision || 'approved').trim();
+      if (!questionFile || !answerText) {
+        return send(res, 400, { error: 'Pilih pertanyaan dan isi keputusan/jawaban terlebih dahulu.' });
+      }
+
+      const lowerQ = questionFile.toLowerCase();
+      let ag = MUSE_AGENTS.find((a) => lowerQ.startsWith(a.prefix + '-') || lowerQ.includes(a.id) || lowerQ.includes(a.fileKey.toLowerCase()));
+      if (body.agentId) {
+        ag = MUSE_AGENTS.find((a) => a.id === body.agentId) || ag;
+      }
+      if (!ag) ag = MUSE_AGENTS[0];
+
+      // Extract topic slug from <prefix>-<YYYYMMDD>-<topic>.md
+      const stripped = questionFile
+        .replace(/\.md$/i, '')
+        .replace(new RegExp(`^${ag.prefix}-`, 'i'), '')
+        .replace(/^\d{8}-/, '')
+        .replace(/[^a-zA-Z0-9_-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 64) || 'keputusan-owner';
+
+      const nowIso = new Date().toISOString();
+      const nowWib = fmtWIB(nowIso);
+      const answerTaskName = `${ag.prefix}-JAWABAN_${stripped}.md`;
+      const decisionLabel =
+        decision === 'approved'
+          ? 'DISETUJUI OLEH OWNER (DASHBOARD CEO)'
+          : decision === 'revised'
+            ? 'DISETUJUI DENGAN REVISI / CATATAN OWNER'
+            : 'INSTRUKSI / KEPUTUSAN OWNER';
+
+      const synced = await ibxExec(PY_SYNC_STATE, { defaultFolderId: GDRIVE_FOLDER_ID });
+      const db = synced.db;
+      ensureAllCampaigns(db);
+      const origQ = (synced.questions || []).find((q) => q.name === questionFile);
+
+      const taskMd = [
+        `# JAWABAN & PERSETUJUAN OWNER (DASHBOARD CEO) — ${ag.nama} (#${ag.code})`,
+        '',
+        `- **Dari:** Owner lewat Dashboard Resmi (\`https://dashdimsum.vercel.app\`)`,
+        `- **Untuk:** ${ag.nama} (#${ag.code})`,
+        `- **Waktu Keputusan:** ${nowWib}`,
+        `- **Menjawab File Pertanyaan:** \`/data/workspace/questions/${questionFile}\` (diarsipkan ke \`questions/answered/${questionFile}\`)`,
+        `- **Status Keputusan:** **${decisionLabel}**`,
+        '',
+        '## Keputusan & Instruksi Resmi Owner',
+        '',
+        answerText,
+        '',
+        '---',
+        `Catatan Eksekusi: Ini adalah keputusan resmi Owner dari Dashboard CEO. Silakan langsung jalankan sesuai keputusan di atas (tetap patuhi status gate \`/data/workspace/campaigns/${ag.fileKey}.md\`), catat hasilnya ke laporan atau \`/data/workspace/chat/${ag.prefix}-JAWABAN_${stripped}.reply.md\`, lalu pindahkan file jawaban ini ke \`tasks/done/\`.`,
+        ...(origQ?.preview ? ['', '## Salinan Pertanyaan yang Dijawab', '', origQ.preview.slice(0, 4000)] : []),
+        '',
+      ].join('\n');
+
+      db.activity = [
+        {
+          id: crypto.randomUUID(),
+          at: nowIso,
+          actor: 'CEO',
+          text: `Menyetujui / menjawab pertanyaan ${ag.nama}: ${questionFile} → tasks/inbox/${answerTaskName}`,
+        },
+        ...(db.activity || []),
+      ].slice(0, 80);
+
+      await ibxExec(
+        `
+import os, json
+WS = "/data/workspace"
+CC = os.path.join(WS, ".command-center")
+DB_FILE = os.path.join(CC, "db.json")
+os.makedirs(os.path.join(WS, "tasks/inbox"), exist_ok=True)
+os.makedirs(os.path.join(WS, "questions/answered"), exist_ok=True)
+
+tmp_db = DB_FILE + ".tmp"
+with open(tmp_db, "w", encoding="utf-8") as f:
+    json.dump(INPUT["db"], f, indent=2)
+os.replace(tmp_db, DB_FILE)
+
+dst_task = os.path.join(WS, "tasks/inbox", INPUT["taskName"])
+tmp_task = dst_task + ".tmp"
+with open(tmp_task, "w", encoding="utf-8") as f:
+    f.write(INPUT["taskMd"])
+os.replace(tmp_task, dst_task)
+
+src_q = os.path.join(WS, "questions", INPUT["qFile"])
+if INPUT.get("archive", True) and os.path.isfile(src_q):
+    dst_q = os.path.join(WS, "questions/answered", INPUT["qFile"])
+    os.replace(src_q, dst_q)
+
+print(json.dumps({"ok": True, "taskFile": f"tasks/inbox/{INPUT['taskName']}"}))
+`,
+        {
+          db,
+          taskName: answerTaskName,
+          taskMd,
+          qFile: questionFile,
+          archive: body.archiveQuestion !== false,
+        }
+      );
+
+      return send(res, 200, { ok: true, taskName: answerTaskName, agent: ag.nama });
+    }
+
+    if (pathname === '/api/control/send' && req.method === 'POST') {
+      const body = await readJson(req);
+      const targetId = String(body.targetId || 'admindj').trim();
+      const mode = body.mode === 'task' ? 'task' : 'chat';
+      const message = String(body.message || '').trim();
+      if (!message) {
+        return send(res, 400, { error: 'Isi pesan atau instruksi tidak boleh kosong.' });
+      }
+
+      const targets = targetId === 'all' ? MUSE_AGENTS : [agentMeta(targetId)];
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const nowWib = fmtWIB(nowIso);
+      const jktParts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jakarta',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+      })
+        .formatToParts(now)
+        .reduce((acc, p) => ({ ...acc, [p.type]: p.value }), {});
+      const stamp = `${jktParts.year}${jktParts.month}${jktParts.day}-${jktParts.hour}${jktParts.minute}${jktParts.second}`;
+      const dateStr = `${jktParts.year}-${jktParts.month}-${jktParts.day}`;
+
+      const synced = await ibxExec(PY_SYNC_STATE, { defaultFolderId: GDRIVE_FOLDER_ID });
+      const db = synced.db;
+      ensureAllCampaigns(db);
+
+      const writeFiles = [];
+      const createdFiles = [];
+
+      for (const ag of targets) {
+        if (mode === 'chat') {
+          const base = `${ag.prefix}-CHAT_${stamp}`;
+          const relPath = `tasks/inbox/${base}.md`;
+          createdFiles.push(relPath);
+          writeFiles.push({
+            relPath,
+            content: [
+              `# PESAN LANGSUNG OWNER (DASHBOARD CEO) — ${ag.nama} (#${ag.code})`,
+              '',
+              `- **Dari:** Owner lewat Dashboard Resmi (\`https://dashdimsum.vercel.app\`)`,
+              `- **Untuk:** ${ag.nama} (#${ag.code})`,
+              `- **Waktu:** ${nowWib}`,
+              `- **Balas ke:** \`/data/workspace/chat/${base}.reply.md\``,
+              '',
+              '## Pesan / Pertanyaan / Instruksi Owner',
+              '',
+              message,
+              '',
+              '---',
+              `Aturan Balasan: Ini adalah pesan resmi Owner dari Dashboard CEO. Balas singkat & jelas ke \`/data/workspace/chat/${base}.reply.md\`, lalu pindahkan file pesan ini ke \`tasks/done/\`. Bila pesan ini meminta pekerjaan, tulis balasan konfirmasi singkat lalu jalankan (tetap patuhi status gate \`/data/workspace/campaigns/${ag.fileKey}.md\`).`,
+              '',
+            ].join('\n'),
+          });
+        } else {
+          const base = `${ag.prefix}-PERINTAH_DASHBOARD_${stamp}`;
+          const relPath = `tasks/inbox/${base}.md`;
+          createdFiles.push(relPath);
+          writeFiles.push({
+            relPath,
+            content: [
+              `# PERINTAH RESMI DASHBOARD CEO — ${ag.nama} (#${ag.code})`,
+              '',
+              `- **Dari:** Owner / CEO lewat Dashboard Resmi (\`https://dashdimsum.vercel.app\`)`,
+              `- **Untuk:** ${ag.nama} (#${ag.code})`,
+              `- **Waktu:** ${nowWib}`,
+              `- **Otorisasi:** Tugas resmi Dashboard CEO (selalu disetujui tanpa perlu meminta persetujuan ulang di browser \`muse.ai\`; tetap patuhi status gate \`/data/workspace/campaigns/${ag.fileKey}.md\`).`,
+              '',
+              '## Instruksi Tugas',
+              '',
+              message,
+              '',
+              '---',
+              `Setelah dikerjakan, tulis ringkasan singkat ke \`/data/workspace/chat/${base}.reply.md\` dan laporan \`SELESAI_${ag.fileKey}_${dateStr}_dashboard.md\` di \`/data/workspace/reports/\`, lalu pindahkan file tugas ini ke \`tasks/done/\`.`,
+              '',
+            ].join('\n'),
+          });
+        }
+      }
+
+      const targetLabel = targetId === 'all' ? `Semua ${MUSE_AGENTS.length} Muse` : targets[0].nama;
+      db.activity = [
+        {
+          id: crypto.randomUUID(),
+          at: nowIso,
+          actor: 'CEO',
+          text: `Mengirim ${mode === 'chat' ? 'Chat File Langsung' : 'Instruksi Tugas Dashboard'} ke ${targetLabel} (${createdFiles.length} file inbox)`,
+        },
+        ...(db.activity || []),
+      ].slice(0, 80);
+
+      await ibxExec(PY_COMMIT_MUTATION, { db, writeFiles, deleteFiles: [] });
+
+      // Optional non-blocking Gateway nudge if account is active on vps-dimsum
+      let gatewayNudged = [];
+      if (body.tryGateway !== false) {
+        const modelMap = {
+          admindj: 'admin-dj',
+          jingle: 'bikin-jingle',
+          indovoiceover: 'indovoiceover',
+          printpose: 'print-pose',
+          instadeck: 'instadeck',
+          fluxy: 'fluxy',
+        };
+        const accMap = {
+          admindj: 'acc_admin_dj',
+          jingle: 'acc_bikin_jingle',
+          indovoiceover: 'acc_indovoiceover',
+          printpose: 'acc_print_pose',
+          instadeck: 'acc_instadeck',
+          fluxy: 'acc_fluxy',
+        };
+        const activeAccs = new Set(
+          (synced.gateway?.accounts || [])
+            .filter((a) => a.enabled && a.status === 'active' && a.has_cookies)
+            .map((a) => a.id)
+        );
+        for (const ag of targets) {
+          if (!activeAccs.has(accMap[ag.id])) continue;
+          try {
+            const nudgeRes = await ibxExec(PY_GATEWAY_ACTION, {
+              method: 'POST',
+              path: '/v1/tasks',
+              useApiKey: true,
+              timeout: 8,
+              body: {
+                model: modelMap[ag.id],
+                user: 'ceo-dashboard',
+                new_chat: false,
+                prompt: `Perintah baru dari Owner lewat Dashboard CEO baru saja masuk di /data/workspace/${createdFiles.find((f) => f.includes(ag.prefix + '-'))}. Silakan cek tasks/inbox sekarang, kerjakan, dan tulis balasannya ke /data/workspace/chat/.`,
+              },
+            });
+            if (nudgeRes?.ok) gatewayNudged.push(ag.nama);
+          } catch {}
+        }
+      }
+
+      return send(res, 200, {
+        ok: true,
+        files: createdFiles,
+        gatewayNudged,
+        targetLabel,
+      });
+    }
+
+    if (pathname === '/api/control/browser-approvals' && (req.method === 'GET' || req.method === 'POST')) {
+      const body = req.method === 'POST' ? await readJson(req) : {};
+      const out = await ibxExec(
+        `
+import subprocess, json, sys
+
+script = r'''
+import json, urllib.request, asyncio, websockets
+
+INP = json.loads(sys.argv[1])
+
+SCAN_JS = """(() => {
+  const cards = [];
+  const all = [...document.querySelectorAll('[data-testid="hatch-inline-approval-card"]')];
+  all.forEach((card, idx) => {
+    if (card.closest('section,aside')) return;
+    const txt = (card.innerText || '').trim();
+    if (/scheduled task|tasks? need review/i.test(txt)) return;
+    const btns = [...card.querySelectorAll('button,[role=button]')]
+      .filter(b => !b.disabled && (b.innerText || '').trim())
+      .map(b => (b.innerText || '').trim());
+    if (btns.length) {
+      cards.push({ cardIndex: idx, text: txt.slice(0, 900), buttons: btns });
+    }
+  });
+  return { url: location.href, title: document.title, cards };
+})()"""
+
+CLICK_JS = """((idx, decision) => {
+  const all = [...document.querySelectorAll('[data-testid="hatch-inline-approval-card"]')];
+  const card = all[idx];
+  if (!card) return { ok: false, error: 'Kartu persetujuan sudah tidak ada di halaman.' };
+  const btns = [...card.querySelectorAll('button,[role=button]')].filter(b => !b.disabled);
+  const denyRe = /^(deny|decline|reject|don.t allow|cancel|tolak|batal)$/i;
+  const approveRe = /^(approve|allow|send|confirm|accept|yes|continue|run|setuju|kirim)$/i;
+  let target = null;
+  if (decision === 'deny') {
+    target = btns.find(b => denyRe.test((b.innerText || '').trim()));
+  } else {
+    target = btns.find(b => approveRe.test((b.innerText || '').trim())) || btns.find(b => !denyRe.test((b.innerText || '').trim()));
+  }
+  if (!target) return { ok: false, error: 'Tombol tidak ditemukan pada kartu tersebut.' };
+  const label = (target.innerText || '').trim();
+  target.click();
+  return { ok: true, clicked: label };
+})"""
+
+async def eval_js(ws, expr, rid=1):
+    await ws.send(json.dumps({"id": rid, "method": "Runtime.evaluate", "params": {"expression": expr, "returnByValue": True}}))
+    while True:
+        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=5))
+        if msg.get("id") == rid:
+            return msg.get("result", {}).get("result", {}).get("value")
+
+async def main():
+    try:
+        tabs = json.loads(urllib.request.urlopen("http://127.0.0.1:19210/json", timeout=3).read().decode())
+    except Exception as e:
+        print(json.dumps({"ok": False, "cards": [], "error": f"Browser server belum aktif: {e}"}))
+        return
+
+    if INP.get("action") == "click":
+        tid = INP.get("tabId")
+        tab = next((t for t in tabs if t.get("id") == tid), None)
+        if not tab:
+            print(json.dumps({"ok": False, "error": "Tab browser tidak ditemukan."}))
+            return
+        async with websockets.connect(tab["webSocketDebuggerUrl"], close_timeout=1) as ws:
+            res = await eval_js(ws, f"({CLICK_JS})({int(INP.get('cardIndex', 0))}, {json.dumps(INP.get('decision', 'approve'))})", 1)
+            print(json.dumps(res or {"ok": False, "error": "Tidak ada respons dari tab."}))
+        return
+
+    found = []
+    for t in tabs:
+        if t.get("type") != "page" or "muse.ai" not in (t.get("url") or ""):
+            continue
+        try:
+            async with websockets.connect(t["webSocketDebuggerUrl"], close_timeout=1) as ws:
+                info = await eval_js(ws, SCAN_JS, 1)
+                if isinstance(info, dict) and info.get("cards"):
+                    for c in info["cards"]:
+                        found.append({
+                            "tabId": t["id"],
+                            "url": info.get("url"),
+                            "title": info.get("title"),
+                            **c,
+                        })
+        except Exception:
+            pass
+    print(json.dumps({"ok": True, "cards": found}))
+
+import sys
+asyncio.run(main())
+'''
+p = subprocess.run(["/data/ivo-gateway/venv/bin/python", "-c", script, json.dumps(INPUT)], capture_output=True, text=True, timeout=18)
+if p.returncode != 0:
+    print(json.dumps({"ok": False, "cards": [], "error": (p.stderr or p.stdout)[:300]}))
+else:
+    print(p.stdout.strip() or '{"ok": true, "cards": []}')
+`,
+        req.method === 'POST'
+          ? {
+              action: 'click',
+              tabId: String(body.tabId || ''),
+              cardIndex: Number(body.cardIndex || 0),
+              decision: body.decision === 'deny' ? 'deny' : 'approve',
+            }
+          : { action: 'scan' }
+      );
+      return send(res, 200, out);
+    }
+
     // 12. IVO Gateway Admin & Task Actions Proxy (Combos, Accounts+LaneTuner, Leader Keys, Tasks+Webhook, Audit, Brand Chat)
     if (pathname === '/api/gateway/action' && req.method === 'POST') {
       const startedGw = performance.now();
@@ -1680,6 +2102,92 @@ print('{"ok": true}')
       const outcome = out?.ok ? 'success' : 'error';
       metric('ivo_gateway.proxy_action', 1, { action: act, outcome });
       metric('ivo_gateway.proxy_duration_ms', Math.round(performance.now() - startedGw), { action: act, outcome });
+
+      if (!out?.ok && act === 'chat_brand') {
+        const modelToId = {
+          'admin-dj': 'admindj',
+          'bikin-jingle': 'jingle',
+          indovoiceover: 'indovoiceover',
+          'print-pose': 'printpose',
+          instadeck: 'instadeck',
+          fluxy: 'fluxy',
+        };
+        const agId = modelToId[String(body.model || '')];
+        const promptTxt = String(body.prompt || '').trim();
+        if (agId && promptTxt) {
+          const ag = agentMeta(agId);
+          const now = new Date();
+          const nowIso = now.toISOString();
+          const nowWib = fmtWIB(nowIso);
+          const jp = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Jakarta',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+          })
+            .formatToParts(now)
+            .reduce((acc, p) => ({ ...acc, [p.type]: p.value }), {});
+          const stamp = `${jp.year}${jp.month}${jp.day}-${jp.hour}${jp.minute}${jp.second}`;
+          const base = `${ag.prefix}-CHAT_${stamp}`;
+          const relPath = `tasks/inbox/${base}.md`;
+          const synced = await ibxExec(PY_SYNC_STATE, { defaultFolderId: GDRIVE_FOLDER_ID });
+          const db = synced.db;
+          ensureAllCampaigns(db);
+          db.activity = [
+            {
+              id: crypto.randomUUID(),
+              at: nowIso,
+              actor: 'CEO',
+              text: `Chat Gateway dialihkan otomatis ke Jalur File (${ag.nama}) → ${relPath}`,
+            },
+            ...(db.activity || []),
+          ].slice(0, 80);
+          await ibxExec(PY_COMMIT_MUTATION, {
+            db,
+            writeFiles: [
+              {
+                relPath,
+                content: [
+                  `# PESAN LANGSUNG OWNER (DASHBOARD CEO) — ${ag.nama} (#${ag.code})`,
+                  '',
+                  `- **Dari:** Owner lewat Dashboard Resmi (\`https://dashdimsum.vercel.app\`)`,
+                  `- **Untuk:** ${ag.nama} (#${ag.code})`,
+                  `- **Waktu:** ${nowWib}`,
+                  `- **Balas ke:** \`/data/workspace/chat/${base}.reply.md\``,
+                  '',
+                  '## Pesan / Instruksi Owner',
+                  '',
+                  promptTxt,
+                  '',
+                  '---',
+                  `Balas singkat & jelas ke \`/data/workspace/chat/${base}.reply.md\`, lalu pindahkan file ini ke \`tasks/done/\`.`,
+                  '',
+                ].join('\n'),
+              },
+            ],
+            deleteFiles: [],
+          });
+          return send(res, 200, {
+            ok: true,
+            result: {
+              choices: [
+                {
+                  message: {
+                    content:
+                      `[Terkirim Otomatis Lewat Jalur File Server]\n` +
+                      `Sesi browser langsung ${ag.nama} sedang tidak aktif, sehingga pesan Anda sudah langsung dikirimkan ke kotak masuk server vps-dimsum (/data/workspace/${relPath}).\n\n` +
+                      `Balasan ${ag.nama} akan muncul otomatis di menu "Persetujuan & Kontrol" tanpa memerlukan browser di laptop lama.`,
+                  },
+                },
+              ],
+            },
+          });
+        }
+      }
 
       if (!out?.ok) {
         const errMsg = out?.data?.error?.message || out?.data?.message || `IVO Gateway HTTP ${out?.status || 502}`;

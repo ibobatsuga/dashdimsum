@@ -309,6 +309,50 @@ svg.i {
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
 }
 
+.nav-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 99px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #ef4444;
+  color: #ffffff;
+  line-height: 1;
+}
+
+.rail-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 2px var(--surface-solid);
+}
+
+.q-approval-card {
+  padding: 18px;
+  border-radius: 20px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.q-reply-box {
+  padding-top: 12px;
+  border-top: 1px dashed var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .top-actions {
   display: flex;
   align-items: center;

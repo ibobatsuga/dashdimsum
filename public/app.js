@@ -46,6 +46,15 @@ const STATE = {
   media: [],
   results: [],
   reports: [],
+  control: {
+    questions: [],
+    answeredQuestions: [],
+    chatReplies: [],
+    inboxTasks: [],
+    inProgressTasks: [],
+    waOutbox: { queued: 0, sent: 0, failed: 0 },
+  },
+  browserCards: [],
   kanbanMd: '',
   activity: [],
   drive: null,
@@ -317,6 +326,7 @@ $('btn-logout').addEventListener('click', async () => {
 
 const VIEW_TITLES = {
   overview: 'Command Overview',
+  kontrol: 'Persetujuan & Kontrol Muse',
   media: 'Media Library',
   laporan: 'Outreach & Report',
   tim: 'Directory',
@@ -379,6 +389,18 @@ function populateSelects() {
   );
   if (keepUploadTarget) $('u-agent').value = keepUploadTarget;
   else if (STATE.selectedAgent) $('u-agent').value = STATE.selectedAgent;
+
+  const ctrlSel = $('ctrl-target');
+  if (ctrlSel) {
+    const keepCtrl = ctrlSel.value;
+    ctrlSel.replaceChildren(
+      ...STATE.agents.map((a) => new Option(`${a.nama} (#${a.code})`, a.id)),
+      new Option(`Semua ${n} Muse Serentak (#ALL-${n})`, 'all')
+    );
+    if (keepCtrl && ([...STATE.agents.map((a) => a.id), 'all']).includes(keepCtrl)) {
+      ctrlSel.value = keepCtrl;
+    }
+  }
 }
 
 function getFilteredAgents() {
@@ -435,7 +457,18 @@ $('btn-select-all-muse').addEventListener('click', () => {
 function renderAll() {
   const drvOk = Boolean(STATE.drive?.configured && !STATE.drive?.lastError);
   $('drive-dot').classList.toggle('ok', drvOk);
+  const qCount = (STATE.control?.questions || []).length;
+  const navBadge = $('nav-q-badge');
+  const railDot = $('rail-q-dot');
+  if (navBadge) {
+    navBadge.hidden = qCount === 0;
+    navBadge.textContent = String(qCount);
+  }
+  if (railDot) {
+    railDot.hidden = qCount === 0;
+  }
   renderOverview();
+  renderControlCenter();
   renderMediaLibrary();
   renderOutputsAndLogs();
   renderTeamDirectory();
@@ -1521,6 +1554,451 @@ $('form-drive').addEventListener('submit', async (e) => {
     btn.disabled = false;
   }
 });
+
+// ---------------- Direct Control & Approval Center (Tanpa Browser Laptop Lama) ----------------
+
+const MUSE_GMAIL_HINT = {
+  admindj: 'sundayspinc@gmail.com',
+  jingle: 'bikinjingleindonesia@gmail.com',
+  indovoiceover: 'academy.indovoiceover@gmail.com',
+  printpose: 'pnpstudio2026@gmail.com',
+  instadeck: 'Akun Instadeck (aktif di server vps-dimsum)',
+  fluxy: 'Akun Fluxy (aktif di server vps-dimsum)',
+};
+
+const MUSE_GW_ACC = {
+  admindj: 'acc_admin_dj',
+  jingle: 'acc_bikin_jingle',
+  indovoiceover: 'acc_indovoiceover',
+  printpose: 'acc_print_pose',
+  instadeck: 'acc_instadeck',
+  fluxy: 'acc_fluxy',
+};
+
+function detectAgentObjFromFilename(name, preview = '') {
+  const s = `${name} ${preview.slice(0, 200)}`.toLowerCase();
+  return (
+    STATE.agents.find(
+      (a) =>
+        s.startsWith((a.prefix || a.id) + '-') ||
+        s.includes(a.id) ||
+        s.includes((a.fileKey || '').toLowerCase()) ||
+        s.includes((a.nama || '').toLowerCase())
+    ) || null
+  );
+}
+
+function renderControlCenter() {
+  const ctrl = STATE.control || {};
+  const questions = ctrl.questions || [];
+  const answered = ctrl.answeredQuestions || [];
+  const replies = ctrl.chatReplies || [];
+  const inbox = ctrl.inboxTasks || [];
+  const inProg = ctrl.inProgressTasks || [];
+  const wa = ctrl.waOutbox || { queued: 0, sent: 0, failed: 0 };
+
+  const kpiBox = $('ctrl-kpis');
+  if (kpiBox) {
+    const items = [
+      {
+        title: 'Menunggu Persetujuan Anda',
+        val: `${questions.length} Permintaan`,
+        sub: questions.length
+          ? 'Langsung setujui atau jawab di bawah tanpa buka browser lama'
+          : 'Semua pertanyaan Muse sudah terjawab',
+      },
+      {
+        title: 'Balasan Chat Muse',
+        val: `${replies.length} Balasan`,
+        sub: 'Tersimpan di /data/workspace/chat/ server vps-dimsum',
+      },
+      {
+        title: 'Antrean Tugas di Server',
+        val: `${inbox.length} Baru · ${inProg.length} Jalan`,
+        sub: 'Dieksekusi otomatis oleh jadwal rutin Muse',
+      },
+      {
+        title: 'Jalur WA Server (WAHA)',
+        val: `${wa.sent || 0} Terkirim · ${wa.queued || 0} Antre`,
+        sub: `Berjalan langsung dari server (08.00–21.00 WIB) · ${wa.failed || 0} kendala`,
+      },
+    ];
+    kpiBox.replaceChildren(
+      ...items.map((d) => {
+        const c = el('div', 'card');
+        c.append(el('div', 'muted small', d.title), el('div', 'gw-kpi-val', d.val), el('div', 'muted small', d.sub));
+        return c;
+      })
+    );
+  }
+
+  if ($('ctrl-answered-count')) {
+    $('ctrl-answered-count').textContent = String(answered.length);
+  }
+
+  // 1. Open Questions / Approval Requests
+  const qList = $('ctrl-questions-list');
+  if (qList) {
+    if (!questions.length) {
+      const empty = el('div', 'file-row');
+      empty.append(
+        el('span', null, 'Tidak ada permintaan persetujuan yang tertahan saat ini. Semua Muse berjalan sesuai aturan campaign.'),
+        el('span', 'chip c-done', 'Bersih')
+      );
+      qList.replaceChildren(empty);
+    } else {
+      qList.replaceChildren(
+        ...questions.map((q) => {
+          const ag = detectAgentObjFromFilename(q.name, q.preview);
+          const card = el('div', 'q-approval-card');
+
+          const head = el('div');
+          head.style.display = 'flex';
+          head.style.justifyContent = 'space-between';
+          head.style.alignItems = 'flex-start';
+          head.style.gap = '10px';
+          head.style.flexWrap = 'wrap';
+
+          const left = el('div');
+          left.append(
+            el('div', 'task-title', q.name),
+            el('div', 'muted small', `${ag ? `${ag.nama} (#${ag.code})` : 'Tim Muse'} · ${fmtDT(q.updatedAt)} · ${fmtSize(q.size)}`)
+          );
+          head.append(left, el('span', 'chip c-paused', 'Menunggu Keputusan CEO'));
+          card.append(head);
+
+          const body = el('div', 'code-block', q.preview || '(File kosong)');
+          body.style.maxHeight = '320px';
+          body.style.overflowY = 'auto';
+          body.style.whiteSpace = 'pre-wrap';
+          card.append(body);
+
+          const replyBox = el('div', 'q-reply-box');
+          const ta = el('textarea', 'in');
+          ta.rows = 3;
+          ta.placeholder = 'Tulis keputusan / jawaban Anda di sini, atau klik tombol persetujuan cepat di bawah...';
+
+          const presets = el('div');
+          presets.style.display = 'flex';
+          presets.style.gap = '8px';
+          presets.style.flexWrap = 'wrap';
+
+          const bPresetOk = el('button', 'btn btn-sm btn-ghost', 'Isi: Setujui Rekomendasi / Draf Muse');
+          bPresetOk.type = 'button';
+          bPresetOk.onclick = () => {
+            ta.value =
+              'DISETUJUI oleh Owner lewat Dashboard CEO. Silakan jalankan sesuai rekomendasi/draf yang diajukan pada file pertanyaan ini, tetap patuhi aturan anti-duplikat dan status gate campaign.';
+            ta.focus();
+          };
+
+          const bPresetHold = el('button', 'btn btn-sm btn-ghost', 'Isi: Tahan Sementara');
+          bPresetHold.type = 'button';
+          bPresetHold.onclick = () => {
+            ta.value = 'TAHAN DULU sementara sampai ada instruksi lanjutan dari Owner lewat Dashboard.';
+            ta.focus();
+          };
+          presets.append(bPresetOk, bPresetHold);
+
+          const foot = el('div');
+          foot.style.display = 'flex';
+          foot.style.justifyContent = 'flex-end';
+          foot.style.gap = '8px';
+          foot.style.flexWrap = 'wrap';
+
+          const bSendAns = el('button', 'btn btn-blue btn-sm');
+          bSendAns.type = 'button';
+          bSendAns.append(svgIcon('check', 'width:15px;height:15px'), 'Setujui & Kirim Jawaban ke Muse');
+          bSendAns.onclick = async () => {
+            const val = ta.value.trim();
+            if (!val) {
+              toast('Klik salah satu tombol isi cepat atau tulis keputusan Anda terlebih dahulu.');
+              ta.focus();
+              return;
+            }
+            bSendAns.disabled = true;
+            try {
+              const out = await api('/api/control/answer', {
+                method: 'POST',
+                json: {
+                  questionFile: q.name,
+                  agentId: ag?.id || '',
+                  decision: 'approved',
+                  answerText: val,
+                  archiveQuestion: true,
+                },
+              });
+              await refreshState(true);
+              toast(`Keputusan terkirim ke ${out.agent} (tasks/inbox/${out.taskName})`);
+            } catch (err) {
+              toast(err.message);
+            } finally {
+              bSendAns.disabled = false;
+            }
+          };
+
+          foot.append(bSendAns);
+          replyBox.append(presets, ta, foot);
+          card.append(replyBox);
+          return card;
+        })
+      );
+    }
+  }
+
+  // 2. Answered History
+  const ansList = $('ctrl-answered-list');
+  if (ansList) {
+    ansList.replaceChildren(
+      ...(answered.length
+        ? answered.map((q) => {
+            const row = el('div', 'file-row');
+            row.append(
+              el('span', null, `${q.name} (${detectReportAgent(q.name, q.preview)})`),
+              el('span', 'muted small', fmtDT(q.updatedAt))
+            );
+            return row;
+          })
+        : [el('p', 'muted small', 'Belum ada arsip pertanyaan yang dijawab.')])
+    );
+  }
+
+  // 3. Chat Replies from Muse (/data/workspace/chat/*.reply.md)
+  const repBox = $('ctrl-replies-list');
+  if (repBox) {
+    repBox.replaceChildren(
+      ...(replies.length
+        ? replies.slice(0, 20).map((r) => {
+            const box = el('div', 'task-card');
+            const top = el('div');
+            top.style.display = 'flex';
+            top.style.justifyContent = 'space-between';
+            top.style.gap = '8px';
+            top.append(
+              el('strong', null, `${detectReportAgent(r.name, r.preview)} — ${r.name}`),
+              el('span', 'muted small', fmtDT(r.updatedAt))
+            );
+            const body = el('div', 'task-body', r.preview || '');
+            body.style.whiteSpace = 'pre-wrap';
+            box.append(top, body);
+            return box;
+          })
+        : [el('p', 'muted small', 'Belum ada balasan di /data/workspace/chat/. Kirim pesan dari formulir di kiri untuk mulai mengobrol lewat file.')])
+    );
+  }
+
+  // 4. Inbox & In-Progress Tasks Queue
+  if ($('ctrl-inbox-pill')) {
+    $('ctrl-inbox-pill').textContent = `${inbox.length} di inbox · ${inProg.length} dikerjakan`;
+  }
+  const qTasksBox = $('ctrl-tasks-queue');
+  if (qTasksBox) {
+    const merged = [
+      ...inbox.map((t) => ({ ...t, stage: 'Menunggu Dibaca Muse (inbox)' })),
+      ...inProg.slice(0, 12).map((t) => ({ ...t, stage: 'Sedang Aktif (in-progress)' })),
+    ];
+    qTasksBox.replaceChildren(
+      ...(merged.length
+        ? merged.map((t) => {
+            const row = el('div', 'file-row');
+            row.append(
+              el('span', null, `${t.name}`),
+              el('span', `chip ${t.stage.includes('inbox') ? 'c-paused' : 'c-in-progress'}`, t.stage)
+            );
+            return row;
+          })
+        : [el('p', 'muted small', 'Antrean inbox bersih — semua tugas sudah diambil oleh Muse.')])
+    );
+  }
+
+  // 5. 6-Muse Control Channel Matrix
+  const matrix = $('ctrl-muse-matrix');
+  if (matrix) {
+    const gwAccs = STATE.gateway?.accounts || [];
+    matrix.replaceChildren(
+      ...STATE.agents.map((a) => {
+        const card = el('div', 'card');
+        const st = a.campaign?.status || 'running';
+        const gwAcc = gwAccs.find((x) => x.id === MUSE_GW_ACC[a.id]);
+        const has15mReply = replies.some((r) => r.name.toLowerCase().startsWith((a.prefix || a.id) + '-'));
+        const pendingQ = questions.filter((q) => detectAgentObjFromFilename(q.name, q.preview)?.id === a.id).length;
+
+        const head = el('div');
+        head.style.display = 'flex';
+        head.style.justifyContent = 'space-between';
+        head.style.alignItems = 'center';
+        head.style.gap = '8px';
+        head.append(
+          el('strong', null, `${a.nama} (#${a.code})`),
+          el('span', `chip ${st === 'running' ? 'c-running' : 'c-paused'}`, STATUS_LABEL[st])
+        );
+        card.append(head);
+
+        const chips = el('div');
+        chips.style.display = 'flex';
+        chips.style.flexWrap = 'wrap';
+        chips.style.gap = '6px';
+        chips.style.marginTop = '10px';
+        chips.append(
+          el('span', 'chip c-done', has15mReply ? 'Chat File 15m + Campaign Aktif' : 'Jalur File Campaign & Inbox Aktif'),
+          el(
+            'span',
+            `chip ${gwAcc?.status === 'active' ? 'c-done' : 'c-in-progress'}`,
+            gwAcc?.status === 'active' ? 'Browser Server: Login Aktif' : 'Browser Server: Mode File (Tanpa Browser)'
+          )
+        );
+        if (pendingQ > 0) {
+          chips.append(el('span', 'chip c-paused', `${pendingQ} Pertanyaan Menunggu`));
+        }
+        card.append(chips);
+
+        card.append(
+          el(
+            'div',
+            'muted small',
+            `Check-in terakhir di VM: ${a.lastSeenAt ? fmtDT(a.lastSeenAt) : 'Aktif'} · Login OTP Gmail: ${MUSE_GMAIL_HINT[a.id] || '-'}`
+          )
+        );
+
+        const acts = el('div', 'task-actions');
+        acts.style.marginTop = '10px';
+        const bMsg = el('button', 'btn btn-sm btn-blue', 'Kirim Perintah / Chat');
+        bMsg.type = 'button';
+        bMsg.onclick = () => {
+          if ($('ctrl-target')) $('ctrl-target').value = a.id;
+          $('ctrl-message')?.focus();
+        };
+        const bCamp = el('button', 'btn btn-sm btn-ghost', 'Edit Campaign');
+        bCamp.type = 'button';
+        bCamp.onclick = () => {
+          STATE.selectedAgent = a.id;
+          switchView('overview');
+        };
+        acts.append(bMsg, bCamp);
+        card.append(acts);
+        return card;
+      })
+    );
+  }
+}
+
+$('btn-toggle-answered')?.addEventListener('click', () => {
+  const w = $('ctrl-answered-wrap');
+  if (w) w.hidden = !w.hidden;
+});
+
+document.querySelectorAll('[data-quick-msg]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const ta = $('ctrl-message');
+    if (ta) {
+      ta.value = btn.dataset.quickMsg;
+      ta.focus();
+    }
+  });
+});
+
+$('form-ctrl-send')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('btn-ctrl-submit');
+  const msgEl = $('ctrl-message');
+  if (!msgEl?.value.trim()) return;
+  btn.disabled = true;
+  try {
+    const out = await api('/api/control/send', {
+      method: 'POST',
+      json: {
+        targetId: $('ctrl-target').value,
+        mode: $('ctrl-mode').value,
+        message: msgEl.value.trim(),
+        tryGateway: true,
+      },
+    });
+    msgEl.value = '';
+    await refreshState(true);
+    const nudgeNote = out.gatewayNudged?.length ? ` + dipicu langsung di browser server (${out.gatewayNudged.join(', ')})` : '';
+    toast(`Terkirim ke ${out.targetLabel} lewat Jalur File Server${nudgeNote}!`);
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function scanServerBrowserApprovals() {
+  const btn = $('btn-scan-browser-cards');
+  const box = $('ctrl-browser-cards');
+  if (!box) return;
+  if (btn) btn.disabled = true;
+  try {
+    const out = await api('/api/control/browser-approvals');
+    const cards = out.cards || [];
+    box.hidden = false;
+    if (!cards.length) {
+      const okRow = el('div', 'file-row');
+      okRow.append(
+        el('span', null, 'Tidak ada tombol/kartu persetujuan yang sedang tertahan di browser server vps-dimsum saat ini.'),
+        el('span', 'chip c-done', '0 Tertahan')
+      );
+      box.replaceChildren(okRow);
+      toast('Browser server vps-dimsum diperiksa: tidak ada kartu persetujuan tertahan');
+      return;
+    }
+    box.replaceChildren(
+      ...cards.map((c) => {
+        const wrap = el('div', 'q-approval-card');
+        wrap.append(
+          el('strong', null, `Kartu Persetujuan Langsung di Browser Server (${c.url || 'muse.ai'})`),
+          el('div', 'code-block', c.text || 'Meminta konfirmasi tindakan')
+        );
+        const acts = el('div', 'task-actions');
+        const bOk = el('button', 'btn btn-blue btn-sm', 'Setujui di Browser Server (Approve / Send)');
+        bOk.type = 'button';
+        bOk.onclick = async () => {
+          bOk.disabled = true;
+          try {
+            const r = await api('/api/control/browser-approvals', {
+              method: 'POST',
+              json: { tabId: c.tabId, cardIndex: c.cardIndex, decision: 'approve' },
+            });
+            if (!r.ok) throw new Error(r.error || 'Gagal menekan tombol');
+            toast(`Berhasil menekan "${r.clicked}" di browser server!`);
+            await scanServerBrowserApprovals();
+          } catch (err) {
+            toast(err.message);
+          } finally {
+            bOk.disabled = false;
+          }
+        };
+        const bNo = el('button', 'btn btn-ghost btn-sm', 'Tolak (Deny)');
+        bNo.type = 'button';
+        bNo.onclick = async () => {
+          bNo.disabled = true;
+          try {
+            const r = await api('/api/control/browser-approvals', {
+              method: 'POST',
+              json: { tabId: c.tabId, cardIndex: c.cardIndex, decision: 'deny' },
+            });
+            if (!r.ok) throw new Error(r.error || 'Gagal menolak');
+            toast(`Kartu ditolak ("${r.clicked}")`);
+            await scanServerBrowserApprovals();
+          } catch (err) {
+            toast(err.message);
+          } finally {
+            bNo.disabled = false;
+          }
+        };
+        acts.append(bOk, bNo);
+        wrap.append(acts);
+        return wrap;
+      })
+    );
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+$('btn-scan-browser-cards')?.addEventListener('click', scanServerBrowserApprovals);
 
 // ---------------- IVO Gateway Unified View (Bahasa Ramah Pengguna Awam) ----------------
 

@@ -48,6 +48,7 @@
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V7m2.5 0v12a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2V7m3.5 4v5m3-5v5"/></symbol>
   <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
   <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8 20 3M16.5 6.5l2.5 2.5M14 9l2 2"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a3 3 0 0 1-3 3H9l-5 3V5z"/><path d="m9 10 2 2 4-4"/></symbol>
 </svg>
 
 <!-- ================= LOGIN VIEW ================= -->
@@ -85,6 +86,7 @@
 
     <nav class="nav" aria-label="Menu utama">
       <button type="button" data-view="overview" aria-current="page"><svg class="i"><use href="#i-grid"/></svg>Overview</button>
+      <button type="button" data-view="kontrol"><svg class="i"><use href="#i-inbox"/></svg>Persetujuan &amp; Kontrol<span class="nav-badge" id="nav-q-badge" hidden>0</span></button>
       <button type="button" data-view="media"><svg class="i"><use href="#i-box"/></svg>Media &amp; Drive</button>
       <button type="button" data-view="laporan"><svg class="i"><use href="#i-doc"/></svg>Hasil &amp; Laporan</button>
       <button type="button" data-view="tim"><svg class="i"><use href="#i-users"/></svg>Tim Muse</button>
@@ -108,6 +110,7 @@
 
   <aside class="rail" aria-label="Pintasan samping">
     <button class="rail-btn" type="button" data-view="overview" title="Overview &amp; Action Center" aria-label="Overview" aria-current="page"><svg class="i"><use href="#i-grid"/></svg></button>
+    <button class="rail-btn" type="button" data-view="kontrol" title="Persetujuan &amp; Kontrol Muse (Tanpa Browser Laptop Lama)" aria-label="Persetujuan &amp; Kontrol" style="position:relative"><svg class="i"><use href="#i-inbox"/></svg><span class="rail-dot" id="rail-q-dot" hidden></span></button>
     <button class="rail-btn" type="button" data-view="media" title="Media &amp; Google Drive" aria-label="Media &amp; Google Drive"><svg class="i"><use href="#i-box"/></svg></button>
     <button class="rail-btn" type="button" data-view="laporan" title="Hasil &amp; Laporan Muse" aria-label="Hasil &amp; Laporan Muse"><svg class="i"><use href="#i-doc"/></svg></button>
     <button class="rail-btn" type="button" data-view="tim" title="Tim 6 Muse" aria-label="Tim 6 Muse"><svg class="i"><use href="#i-users"/></svg></button>
@@ -344,6 +347,108 @@
             </div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ===== VIEW 1B: PERSETUJUAN & KONTROL MUSE (TANPA BROWSER LAPTOP LAMA) ===== -->
+    <section id="sec-kontrol" hidden>
+      <div class="gw-kpi-grid" id="ctrl-kpis"></div>
+
+      <!-- Panel 1: Kotak Permintaan Persetujuan & Pertanyaan dari Muse -->
+      <div class="card" style="margin-top:18px">
+        <div class="card-head" style="flex-wrap:wrap;gap:10px">
+          <div>
+            <h2>Permintaan Persetujuan &amp; Pertanyaan dari Muse</h2>
+            <p class="muted small" style="margin:4px 0 0">
+              Semua draf balasan klien, pilihan tindakan, dan pertanyaan dari 6 Muse masuk ke sini (`/data/workspace/questions/`). Anda bisa langsung menyetujui atau menjawab dari HP maupun laptop ini tanpa membuka laptop lama.
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-sm btn-ghost" type="button" id="btn-scan-browser-cards">
+              <svg class="i" style="width:15px;height:15px"><use href="#i-refresh"/></svg>Cek Tombol Persetujuan Browser Server
+            </button>
+            <button class="btn btn-sm btn-ghost" type="button" id="btn-toggle-answered">
+              Riwayat Sudah Dijawab (<span id="ctrl-answered-count">0</span>)
+            </button>
+          </div>
+        </div>
+
+        <div id="ctrl-browser-cards" hidden style="margin-bottom:16px"></div>
+        <div id="ctrl-questions-list" style="display:flex;flex-direction:column;gap:14px"></div>
+        <div id="ctrl-answered-wrap" hidden style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line)">
+          <h3 style="margin:0 0 10px">Riwayat Keputusan &amp; Jawaban Terkirim</h3>
+          <div id="ctrl-answered-list" style="display:flex;flex-direction:column;gap:10px"></div>
+        </div>
+      </div>
+
+      <!-- Panel 2: Kirim Perintah / Chat 2-Arah & Kotak Balasan Muse -->
+      <div class="split-grid" style="margin-top:18px">
+        <div class="card">
+          <div class="card-head">
+            <h2>Kirim Chat atau Perintah Resmi ke Muse</h2>
+          </div>
+          <p class="muted small" style="margin-top:0">
+            Terkirim langsung ke server `vps-dimsum` (`/data/workspace/tasks/inbox/`) dengan tanda resmi Dashboard CEO — tetap sampai dan dikerjakan walaupun browser `muse.ai` tidak sedang dibuka.
+          </p>
+
+          <form id="form-ctrl-send">
+            <div class="form-grid">
+              <div>
+                <label class="lbl" for="ctrl-target">Pilih Muse Tujuan</label>
+                <select class="in" id="ctrl-target"></select>
+              </div>
+              <div>
+                <label class="lbl" for="ctrl-mode">Jenis Instruksi</label>
+                <select class="in" id="ctrl-mode">
+                  <option value="chat">Chat &amp; Tanya Cepat (Dibalas ke Kotak Balasan)</option>
+                  <option value="task">Instruksi Tugas Resmi Dashboard (Langsung Eksekusi)</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="lbl" for="ctrl-message">Isi Pesan / Keputusan / Tugas untuk Muse</label>
+            <textarea class="in" id="ctrl-message" rows="4" required placeholder="Contoh: Laporkan ringkasan pengiriman hari ini dan sisa stok leads resmi maupun sheet cadangan..."></textarea>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+              <button class="btn btn-sm btn-ghost" type="button" data-quick-msg="Laporkan status pengiriman hari ini (Email & WhatsApp), sisa stok leads di sheet utama dan sheet riset cadangan, serta kendala bila ada.">Template: Cek Status Hari Ini</button>
+              <button class="btn btn-sm btn-ghost" type="button" data-quick-msg="Jalankan pengiriman campaign RUNNING hari ini sesuai kuota harian dan aturan anti-duplikat. Bila PokoBot lambat, gunakan jalur cadangan /data/workspace/outbox/wa/.">Template: Jalankan Kuota Harian</button>
+            </div>
+
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
+              <span class="muted small">Otomatis menyertakan otorisasi resmi Dashboard CEO (`dashdimsum.vercel.app`).</span>
+              <button class="btn btn-blue" type="submit" id="btn-ctrl-submit">
+                <svg class="i"><use href="#i-send"/></svg>Kirim ke Muse Sekarang
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head" style="flex-wrap:wrap;gap:8px">
+            <h2>Balasan Chat Muse &amp; Antrean Tugas</h2>
+            <span class="chip c-in-progress" id="ctrl-inbox-pill">0 antre</span>
+          </div>
+          <div id="ctrl-replies-list" style="display:flex;flex-direction:column;gap:10px"></div>
+
+          <h3 style="margin:18px 0 10px">Tugas Sedang Antre / Dikerjakan di Server</h3>
+          <div id="ctrl-tasks-queue" style="display:flex;flex-direction:column;gap:8px"></div>
+        </div>
+      </div>
+
+      <!-- Panel 3: Status 6 Muse & Cara Pindah Login dari Laptop Rusak -->
+      <div class="card" style="margin-top:18px">
+        <div class="card-head" style="flex-wrap:wrap;gap:10px">
+          <h2>Status Jalur Kendali 6 Muse &amp; Pemulihan Tanpa Laptop Lama</h2>
+        </div>
+        <div class="gw-warn-box" style="margin-top:0;margin-bottom:14px">
+          <strong>Penting — Akun `muse.ai` TIDAK terkunci di laptop yang rusak:</strong>
+          <div class="small" style="margin-top:4px">
+            1. Seluruh 6 Muse berjalan di cloud Meta 24/7 dan tetap terhubung ke server `vps-dimsum` meskipun laptop lama mati total.<br>
+            2. Untuk kontrol harian (Start/Pause/Stop Campaign, ganti Caption &amp; Gambar, jawab pertanyaan di atas, kirim tugas Dashboard, dan kirim WA via WAHA server), Anda cukup memakai halaman <b>Persetujuan &amp; Kontrol</b> ini dari HP atau laptop sekarang.<br>
+            3. Bila sewaktu-waktu Anda ingin membuka chat asli `muse.ai` (misalnya login ulang sesi browser), cukup buka <a href="https://muse.ai" target="_blank" rel="noopener">https://muse.ai</a> di laptop/HP yang Anda pegang sekarang → masukkan email Gmail unit tersebut → masukkan <b>6 angka kode OTP yang masuk ke Gmail</b> (tanpa perlu data apa pun dari laptop yang rusak).
+          </div>
+        </div>
+        <div class="gw-combo-grid" id="ctrl-muse-matrix"></div>
       </div>
     </section>
 
