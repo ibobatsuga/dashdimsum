@@ -1,2008 +1,32 @@
-const GDRIVE_FOLDER_URL = 'https://drive.google.com/drive/folders/13gd4ud4YdFth9FLFZaPjwztvewQ4PSlP';
+/* =========================================================
+   Ruang Kendali Muse — frontend pengganti untuk dashdimsum
+   Memakai API yang sama dengan versi lama (/api/*), jadi bisa langsung
+   menimpa index.html, styles.css, dan app.js di repo.
 
-const $ = (id) => document.getElementById(id);
-const el = (tag, cls, text) => {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text !== undefined && text !== null) node.textContent = text;
-  return node;
-};
-const svgIcon = (name, style = '') => {
-  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  s.setAttribute('class', 'i');
-  if (style) s.setAttribute('style', style);
-  const u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-  u.setAttribute('href', `#i-${name}`);
-  s.append(u);
-  return s;
-};
+   Mode demo (tanpa server): buka dengan ?demo  → contoh: /index.html?demo
+   ========================================================= */
 
-function makePlaceholderLandscapeSvg() {
-  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  s.setAttribute('viewBox', '0 0 64 52');
-  s.setAttribute('class', 'camp-thumb-placeholder');
-  s.setAttribute('aria-hidden', 'true');
-  const sun = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-  sun.setAttribute('cx', '44');
-  sun.setAttribute('cy', '15');
-  sun.setAttribute('r', '5.5');
-  sun.setAttribute('fill', 'currentColor');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', 'M6 44 23 22l13 15 8-9 14 16H6z');
-  path.setAttribute('fill', 'currentColor');
-  s.append(sun, path);
-  return s;
-}
-
-const STATUS_LABEL = {
-  running: 'Running',
-  paused: 'Pause / Hold',
-  stopped: 'Stopped',
+const CFG = {
+  // Sinkron otomatis tiap 60 detik selama tab terbuka.
+  POLL_MS: 60_000,
+  // Jeda sebelum persetujuan benar-benar dikirim, supaya salah ketuk bisa dibatalkan.
+  UNDO_MS: 5000,
+  CHANNELS: ['WhatsApp', 'Email', 'Instagram'],
+  CAPTION_MAX: 2200,
+  CHECKIN_NOTE: 'Muse membaca perubahan saat check-in berikutnya (tiap jam, menit :00 WIB). Jadi perubahan bisa perlu sampai 1 jam untuk berlaku.',
 };
 
-const STATE = {
-  agents: [],
-  campaigns: {},
-  media: [],
-  results: [],
-  reports: [],
-  control: {
-    questions: [],
-    answeredQuestions: [],
-    chatReplies: [],
-    inboxTasks: [],
-    inProgressTasks: [],
-    waOutbox: { queued: 0, sent: 0, failed: 0 },
-  },
-  browserCards: [],
-  kanbanMd: '',
-  activity: [],
-  drive: null,
-  vm: null,
-  gateway: null,
-  gwTab: 'combos',
-  selectedAgent: 'admindj',
-  acTab: 'all',
-  currentView: 'overview',
+const DEMO = new URLSearchParams(location.search).has('demo');
+if (DEMO) await import('./demo.js');
+
+/* ---------------- Kamus tampilan ---------------- */
+
+const STATUS = {
+  running: { label: 'Jalan', cls: 'run', icon: 'play' },
+  paused: { label: 'Dijeda', cls: 'pause', icon: 'pause' },
+  stopped: { label: 'Berhenti', cls: 'stop', icon: 'stop' },
+  unknown: { label: 'Belum diketahui', cls: '', icon: 'clock' },
 };
-
-// Per-Muse unsaved draft state in Action Center
-const DRAFTS = {};
-
-// ---------------- Utilities ----------------
-
-function toast(msg) {
-  const t = $('toast');
-  t.textContent = msg;
-  t.hidden = false;
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => {
-    t.hidden = true;
-  }, 3600);
-}
-
-function setMsg(node, text, kind = '') {
-  node.textContent = text || '';
-  node.className = 'msg' + (kind ? ` ${kind}` : '');
-}
-
-function fmtDT(iso) {
-  if (!iso) return '—';
-  try {
-    return new Date(iso).toLocaleString('id-ID', {
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return iso;
-  }
-}
-
-function fmtSize(n) {
-  const b = Number(n || 0);
-  if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GB';
-  if (b >= 1048576) return (b / 1048576).toFixed(1) + ' MB';
-  return Math.max(1, Math.round(b / 1024)) + ' KB';
-}
-
-function initials(name) {
-  return String(name || 'M')
-    .split(/[\s&]+/)
-    .filter(Boolean)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-}
-
-function agentById(id) {
-  if (id === 'all') {
-    const n = STATE.agents.length || 6;
-    return {
-      id: 'all',
-      code: `ALL-${n}`,
-      nama: 'Semua Muse (Gabungan)',
-      jenis: `${n} Pekerja`,
-      divisi: `${n} Pekerja`,
-      peran: `Pekerja · Kontrol serentak seluruh ${n} Muse`,
-      warna: '#2d3748',
-    };
-  }
-  return (
-    STATE.agents.find((a) => a.id === id) ||
-    STATE.agents[0] || {
-      id,
-      code: 'MUSE-01',
-      nama: id,
-      jenis: 'Pekerja',
-      divisi: 'Pekerja',
-      peran: 'Pekerja',
-      warna: '#3b6fd4',
-    }
-  );
-}
-
-function getSavedCampaignFor(agentId) {
-  if (agentId === 'all') {
-    const list = STATE.agents.map((a) => a.campaign || { status: 'running', caption: '', mediaId: null, channels: ['WhatsApp', 'Email', 'Instagram'] });
-    const allRunning = list.length > 0 && list.every((c) => c.status === 'running');
-    const allStopped = list.length > 0 && list.every((c) => c.status === 'stopped');
-    const firstCap = list[0]?.caption || '';
-    const sameCap = list.length > 0 && list.every((c) => (c.caption || '') === firstCap);
-    const firstMed = list[0]?.mediaId || null;
-    const sameMed = list.length > 0 && list.every((c) => (c.mediaId || null) === firstMed);
-    return {
-      agentId: 'all',
-      code: `ALL-${STATE.agents.length || 6}`,
-      status: allRunning ? 'running' : allStopped ? 'stopped' : 'paused',
-      caption: sameCap ? firstCap : '',
-      mediaId: sameMed ? firstMed : null,
-      channels: ['WhatsApp', 'Email', 'Instagram'],
-      updatedAt: list.map((c) => c.updatedAt).filter(Boolean).sort().pop() || null,
-    };
-  }
-  const ag = STATE.agents.find((a) => a.id === agentId);
-  return (
-    ag?.campaign || {
-      agentId,
-      code: ag?.code || 'MUSE-01',
-      status: 'running',
-      caption: '',
-      mediaId: null,
-      channels: ['WhatsApp', 'Email', 'Instagram'],
-      updatedAt: null,
-    }
-  );
-}
-
-function getDraftFor(agentId) {
-  if (!DRAFTS[agentId]) {
-    const saved = getSavedCampaignFor(agentId);
-    DRAFTS[agentId] = {
-      caption: saved.caption || '',
-      mediaId: saved.mediaId || null,
-      channels: Array.isArray(saved.channels) && saved.channels.length ? [...saved.channels] : ['WhatsApp', 'Email', 'Instagram'],
-      pendingFile: null,
-      pendingPreviewUrl: null,
-      pendingDims: null,
-      dirty: false,
-    };
-  }
-  return DRAFTS[agentId];
-}
-
-function resetDraftFor(agentId) {
-  if (DRAFTS[agentId]?.pendingPreviewUrl) {
-    URL.revokeObjectURL(DRAFTS[agentId].pendingPreviewUrl);
-  }
-  delete DRAFTS[agentId];
-}
-
-function syncCleanDraftsFromState() {
-  Object.keys(DRAFTS).forEach((id) => {
-    if (!DRAFTS[id].dirty) {
-      resetDraftFor(id);
-    }
-  });
-}
-
-async function api(path, opts = {}) {
-  const headers = { ...(opts.headers || {}) };
-  if (opts.json !== undefined) {
-    headers['Content-Type'] = 'application/json';
-    opts.body = JSON.stringify(opts.json);
-  }
-  const res = await fetch(path, { credentials: 'same-origin', ...opts, headers });
-  const data = await res.json().catch(() => ({}));
-  if (res.status === 401 && !path.includes('/api/auth/')) {
-    showLogin();
-    throw new Error('Sesi habis, silakan login kembali.');
-  }
-  if (!res.ok) {
-    throw new Error(data.error || `Permintaan gagal (${res.status})`);
-  }
-  return data;
-}
-
-function probeMediaDimensions(file) {
-  return new Promise((resolve) => {
-    const done = (val) => {
-      clearTimeout(timer);
-      resolve(val);
-    };
-    const timer = setTimeout(() => done({ width: null, height: null }), 1500);
-    const url = URL.createObjectURL(file);
-
-    if ((file.type || '').startsWith('image/')) {
-      const img = new Image();
-      img.onload = () => {
-        const w = img.naturalWidth || null;
-        const h = img.naturalHeight || null;
-        URL.revokeObjectURL(url);
-        done({ width: w, height: h });
-      };
-      img.onerror = () => {
-        URL.revokeObjectURL(url);
-        done({ width: null, height: null });
-      };
-      img.src = url;
-    } else if ((file.type || '').startsWith('video/')) {
-      const vid = document.createElement('video');
-      vid.preload = 'metadata';
-      vid.onloadedmetadata = () => {
-        const w = vid.videoWidth || null;
-        const h = vid.videoHeight || null;
-        URL.revokeObjectURL(url);
-        done({ width: w, height: h });
-      };
-      vid.onerror = () => {
-        URL.revokeObjectURL(url);
-        done({ width: null, height: null });
-      };
-      vid.src = url;
-    } else {
-      URL.revokeObjectURL(url);
-      done({ width: null, height: null });
-    }
-  });
-}
-
-// ---------------- Theme ----------------
-
-function applyTheme(theme) {
-  document.documentElement.setAttribute('data-theme', theme);
-  localStorage.setItem('dcc_theme', theme);
-  $('btn-theme-dark').classList.toggle('theme-active', theme === 'dark');
-  $('btn-theme-light').classList.toggle('theme-active', theme === 'light');
-}
-$('btn-theme-dark').addEventListener('click', () => applyTheme('dark'));
-$('btn-theme-light').addEventListener('click', () => applyTheme('light'));
-applyTheme(localStorage.getItem('dcc_theme') || 'dark');
-
-// ---------------- Auth ----------------
-
-function showLogin() {
-  $('view-app').hidden = true;
-  $('view-login').hidden = false;
-  setTimeout(() => $('login-password').focus(), 40);
-}
-
-function showApp() {
-  $('view-login').hidden = true;
-  $('view-app').hidden = false;
-}
-
-$('btn-pw-eye').addEventListener('click', () => {
-  const inp = $('login-password');
-  inp.type = inp.type === 'password' ? 'text' : 'password';
-});
-
-$('form-login').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = $('btn-login');
-  btn.disabled = true;
-  setMsg($('login-msg'), 'Memverifikasi akses...');
-  try {
-    await api('/api/auth/login', { method: 'POST', json: { password: $('login-password').value } });
-    $('login-password').value = '';
-    setMsg($('login-msg'), '');
-    showApp();
-    await refreshState(true);
-  } catch (err) {
-    setMsg($('login-msg'), err.message, 'err');
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-$('btn-logout').addEventListener('click', async () => {
-  await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
-  showLogin();
-});
-
-// ---------------- Navigation ----------------
-
-const VIEW_TITLES = {
-  overview: 'Command Overview',
-  kontrol: 'Persetujuan & Kontrol Muse',
-  media: 'Media Library',
-  laporan: 'Outreach & Report',
-  tim: 'Directory',
-  gateway: 'Gateway',
-};
-
-function switchView(view) {
-  if (!VIEW_TITLES[view]) view = 'overview';
-  STATE.currentView = view;
-  Object.keys(VIEW_TITLES).forEach((v) => {
-    $(`sec-${v}`).hidden = v !== view;
-  });
-  document.querySelectorAll('[data-view]').forEach((b) => {
-    if (b.dataset.view === view) b.setAttribute('aria-current', 'page');
-    else b.removeAttribute('aria-current');
-  });
-  $('page-title').textContent = VIEW_TITLES[view];
-  history.replaceState(null, '', `#${view}`);
-  if (view === 'overview') requestAnimationFrame(renderOverviewChart);
-}
-
-document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
-document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.goto)));
-
-// ---------------- State Load & Render ----------------
-
-async function refreshState(silent = false) {
-  const btn = $('btn-refresh');
-  btn.disabled = true;
-  try {
-    const data = await api('/api/state');
-    Object.assign(STATE, data);
-    syncCleanDraftsFromState();
-    populateSelects();
-    renderAll();
-    if (!silent) toast('Tersinkron dengan vps-dimsum');
-  } catch (err) {
-    toast('Gagal memuat: ' + err.message);
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-$('btn-refresh').addEventListener('click', () => refreshState(false));
-
-function populateSelects() {
-  const n = STATE.agents.length || 6;
-  const keepFilter = $('f-agent').value;
-  $('f-agent').replaceChildren(
-    new Option(`Semua Muse (${n})`, ''),
-    ...STATE.agents.map((a) => new Option(a.nama, a.id))
-  );
-  $('f-agent').value = keepFilter;
-
-  const keepUploadTarget = $('u-agent').value;
-  $('u-agent').replaceChildren(
-    ...STATE.agents.map((a) => new Option(`Pasang ke ${a.nama} (#${a.code})`, a.id)),
-    new Option(`Pasang ke Semua ${n} Muse Serentak (#ALL-${n})`, 'all'),
-    new Option('Simpan ke Pustaka Google Drive Saja', 'library_only')
-  );
-  if (keepUploadTarget) $('u-agent').value = keepUploadTarget;
-  else if (STATE.selectedAgent) $('u-agent').value = STATE.selectedAgent;
-
-  const ctrlSel = $('ctrl-target');
-  if (ctrlSel) {
-    const keepCtrl = ctrlSel.value;
-    ctrlSel.replaceChildren(
-      ...STATE.agents.map((a) => new Option(`${a.nama} (#${a.code})`, a.id)),
-      new Option(`Semua ${n} Muse Serentak (#ALL-${n})`, 'all')
-    );
-    if (keepCtrl && ([...STATE.agents.map((a) => a.id), 'all']).includes(keepCtrl)) {
-      ctrlSel.value = keepCtrl;
-    }
-  }
-}
-
-function getFilteredAgents() {
-  const fa = $('f-agent').value;
-  const fs = $('f-status').value;
-  const fc = $('f-channel').value;
-  const fm = $('f-media').value;
-  const fq = $('f-q').value.trim().toLowerCase();
-
-  const activeFilters = [fa, fs, fc, fm, fq].filter(Boolean).length;
-  $('f-count').textContent = String(activeFilters);
-
-  return STATE.agents.filter((a) => {
-    const c = a.campaign || { status: 'running', caption: '', mediaId: null, channels: [] };
-    if (STATE.acTab === 'running' && c.status !== 'running') return false;
-    if (STATE.acTab === 'paused' && c.status === 'running') return false;
-    if (fa && a.id !== fa) return false;
-    if (fs && c.status !== fs) return false;
-    if (fc && !(c.channels || []).includes(fc)) return false;
-    if (fm === 'with' && !c.mediaId) return false;
-    if (fm === 'without' && c.mediaId) return false;
-    if (fq) {
-      const hay = `${a.nama} ${a.code} ${a.divisi} ${a.peran} ${c.caption || ''} ${c.media?.fileName || ''}`.toLowerCase();
-      if (!hay.includes(fq.replace(/^#/, ''))) return false;
-    }
-    return true;
-  });
-}
-
-['f-agent', 'f-status', 'f-channel', 'f-media'].forEach((id) =>
-  $(id).addEventListener('change', () => {
-    if (id === 'f-agent' && $('f-agent').value) {
-      STATE.selectedAgent = $('f-agent').value;
-    }
-    renderOverview();
-  })
-);
-$('f-q').addEventListener('input', () => renderOverview());
-
-document.querySelectorAll('[data-ac]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    STATE.acTab = btn.dataset.ac;
-    document.querySelectorAll('[data-ac]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-    renderActionCenter();
-  });
-});
-
-$('btn-select-all-muse').addEventListener('click', () => {
-  STATE.selectedAgent = 'all';
-  renderActionCenter();
-  $('c-caption').focus();
-});
-
-function renderAll() {
-  const drvOk = Boolean(STATE.drive?.configured && !STATE.drive?.lastError);
-  $('drive-dot').classList.toggle('ok', drvOk);
-  const qCount = (STATE.control?.questions || []).length;
-  const navBadge = $('nav-q-badge');
-  const railDot = $('rail-q-dot');
-  if (navBadge) {
-    navBadge.hidden = qCount === 0;
-    navBadge.textContent = String(qCount);
-  }
-  if (railDot) {
-    railDot.hidden = qCount === 0;
-  }
-  renderOverview();
-  renderControlCenter();
-  renderMediaLibrary();
-  renderOutputsAndLogs();
-  renderTeamDirectory();
-  renderGateway();
-}
-
-// ---------------- Overview Rendering ----------------
-
-function renderOverview() {
-  renderOverviewChart();
-  renderProductivityStems();
-  renderActionCenter();
-}
-
-function renderOverviewChart() {
-  const runningN = STATE.agents.filter((a) => (a.campaign?.status || 'running') === 'running').length;
-  const holdN = STATE.agents.filter((a) => a.campaign?.status === 'paused' || a.campaign?.status === 'stopped').length;
-  const reportsN = (STATE.reports || []).length;
-
-  const series = [
-    ...STATE.agents.map((a) => ({
-      key: a.id,
-      short: a.nama,
-      full: `${a.nama} (${STATUS_LABEL[a.campaign?.status || 'running']})`,
-      val: (a.reportCount || 0) + ((a.campaign?.status || 'running') === 'running' ? 1 : 0),
-      unit: 'aktivitas',
-      isAgent: true,
-    })),
-    { key: '_running', short: 'Running', full: 'Campaign Jalan', val: runningN, unit: 'muse', isAgent: false },
-    { key: '_hold', short: 'Hold/Stop', full: 'Campaign Dijeda/Stop', val: holdN, unit: 'muse', isAgent: false },
-    { key: '_reports', short: 'Laporan', full: 'Laporan Outreach', val: reportsN, unit: 'laporan', isAgent: false },
-    { key: '_media', short: 'Media', full: 'Media Drive VPS-DIMSUM', val: STATE.media.length, unit: 'file', isAgent: false },
-  ];
-
-  const maxVal = Math.max(4, ...series.map((s) => s.val));
-  const ceil = Math.ceil(maxVal / 4) * 4;
-  $('y-axis').replaceChildren(...[4, 3, 2, 1, 0].map((k) => el('span', null, String((ceil / 4) * k))));
-
-  const plot = $('plot');
-  plot.replaceChildren();
-
-  series.forEach((item) => {
-    const isSelected = item.isAgent && STATE.selectedAgent === item.key;
-    const col = el('button', 'bar-col' + (isSelected ? ' on' : ''));
-    col.type = 'button';
-    col.setAttribute('aria-label', `${item.full}: ${item.val}`);
-    const bar = el('div', 'bar');
-    const pct = Math.max(12, Math.round((item.val / ceil) * 100));
-    bar.style.height = `${pct}%`;
-    col.append(bar, el('span', 'bar-label', item.short));
-
-    col.addEventListener('click', () => {
-      if (item.isAgent) {
-        STATE.selectedAgent = item.key;
-        renderOverview();
-      } else if (item.key === '_media') {
-        switchView('media');
-      } else if (item.key === '_reports') {
-        switchView('laporan');
-      }
-    });
-    col.addEventListener('mouseenter', () => showChartBubble(col, item));
-    col.addEventListener('mouseleave', () => {
-      const activeCol = plot.querySelector('.bar-col.on') || plot.firstElementChild;
-      const activeItem = series.find((s) => s.key === STATE.selectedAgent) || series[0];
-      showChartBubble(activeCol, activeItem);
-    });
-    plot.append(col);
-  });
-
-  requestAnimationFrame(() => {
-    const activeCol = plot.querySelector('.bar-col.on') || plot.firstElementChild;
-    const activeItem = series.find((s) => s.key === STATE.selectedAgent) || series[0];
-    showChartBubble(activeCol, activeItem);
-  });
-}
-
-function showChartBubble(col, item) {
-  const plot = $('plot');
-  plot.querySelectorAll('.bubble').forEach((b) => b.remove());
-  if (!col || !item) return;
-  const bar = col.querySelector('.bar');
-  if (!bar) return;
-  const bub = el('div', 'bubble');
-  bub.append(el('span', null, item.full), el('b', null, `${item.val} ${item.unit || ''}`));
-  bub.style.left = `${col.offsetLeft + col.offsetWidth / 2}px`;
-  bub.style.top = `${Math.max(36, bar.offsetTop - 8)}px`;
-  plot.append(bub);
-}
-
-function renderProductivityStems() {
-  const totalMuse = Math.max(4, STATE.agents.length);
-  const runningN = STATE.agents.filter((a) => (a.campaign?.status || 'running') === 'running').length;
-  const pausedN = STATE.agents.filter((a) => a.campaign?.status === 'paused').length;
-  const stoppedN = STATE.agents.filter((a) => a.campaign?.status === 'stopped').length;
-  const mediaN = STATE.media.length;
-  const reportsN = (STATE.reports || []).length;
-
-  $('stat-running').textContent = `${runningN}/${totalMuse}`;
-  $('stat-reports-pill').textContent = `${reportsN} laporan`;
-
-  const availDisk = STATE.vm?.disk ? fmtSize(STATE.vm.disk.availBytes) : '16 GB';
-  const drvText = STATE.drive?.configured
-    ? 'Google Drive VPS-DIMSUM terhubung'
-    : `Drive belum di-link (${STATE.drive?.pendingSyncCount || 0} antre sync)`;
-  $('stat-vm-sub').textContent = `VM vps-dimsum aktif · Sisa /data ${availDisk} · ${drvText}`;
-
-  const stems = [
-    { label: 'Running', n: runningN, pct: Math.round((runningN / totalMuse) * 100), color: 'var(--blue)', bg: 'var(--blue-soft)' },
-    { label: 'Hold', n: pausedN, pct: Math.round((pausedN / totalMuse) * 100), color: 'var(--orange-bar)', bg: 'var(--orange-soft)' },
-    { label: 'Stop', n: stoppedN, pct: Math.round((stoppedN / totalMuse) * 100), color: 'var(--pink-bar)', bg: 'var(--pink-soft)' },
-    { label: 'Media', n: mediaN, pct: Math.min(100, mediaN * 25), color: 'var(--purple-bar)', bg: 'var(--purple-soft)' },
-  ];
-
-  $('stems-grid').replaceChildren(
-    ...stems.map((s) => {
-      const wrap = el('div', 'stem-item');
-      const track = el('div', 'stem-track');
-      const line = el('div', 'stem-line');
-      line.style.height = `${Math.max(26, Math.min(96, s.pct + 22))}%`;
-      const dot = el('span', 'stem-dot');
-      dot.style.background = s.color;
-      line.append(dot);
-
-      const badge = el('span', 'stem-badge', `${s.n}`);
-      badge.style.background = s.bg;
-      badge.style.color = s.color;
-      track.append(line, badge);
-
-      const lbl = el('div', 'stem-label', s.label);
-      const bar = el('div', 'stem-bar');
-      bar.style.background = s.color;
-      wrap.append(track, lbl, bar);
-      return wrap;
-    })
-  );
-}
-
-// ---------------- Action Center & Campaign Control ----------------
-
-function countAgentReports(fileKey) {
-  const mine = (STATE.reports || []).filter((r) => r.name.toUpperCase().includes(fileKey));
-  const done = mine.filter((r) => detectReportCategory(r.name, r.preview) === 'done').length;
-  return { done, total: mine.length };
-}
-
-async function quickSetCampaignStatus(targetId, nextStatus, triggerBtn = null) {
-  if (triggerBtn) triggerBtn.disabled = true;
-  try {
-    await api(`/api/campaigns/${encodeURIComponent(targetId)}`, {
-      method: 'PATCH',
-      json: { status: nextStatus },
-    });
-    const labelName = targetId === 'all' ? `Semua ${STATE.agents.length || 6} Muse` : agentById(targetId).nama;
-    await refreshState(true);
-    toast(
-      nextStatus === 'running'
-        ? `Campaign ${labelName} dijalankan (Running)`
-        : nextStatus === 'paused'
-          ? `Campaign ${labelName} ditahan sementara (Pause / Hold)`
-          : `Campaign ${labelName} dihentikan (Stopped)`
-    );
-  } catch (err) {
-    toast(err.message);
-  } finally {
-    if (triggerBtn) triggerBtn.disabled = false;
-  }
-}
-
-function renderActionCenter() {
-  const visibleAgents = getFilteredAgents();
-  const allSaved = getSavedCampaignFor('all');
-  const totalDoneRep = (STATE.reports || []).filter((r) => detectReportCategory(r.name, r.preview) === 'done').length;
-  const totalRep = (STATE.reports || []).length;
-
-  const rows = [
-    ...visibleAgents.map((a) => {
-      const rep = countAgentReports(a.fileKey);
-      return {
-        id: a.id,
-        nama: a.nama,
-        peran: a.peran,
-        warna: a.warna,
-        status: a.campaign?.status || 'running',
-        ratio: `${rep.done}/${rep.total}`,
-      };
-    }),
-    {
-      id: 'all',
-      nama: 'Semua Muse (Gabungan)',
-      peran: `Pekerja · Kontrol serentak campaign ${STATE.agents.length || 6} Muse`,
-      warna: '#2d3748',
-      status: allSaved.status,
-      ratio: `${totalDoneRep}/${totalRep}`,
-    },
-  ];
-
-  // Keep selectedAgent valid
-  if (STATE.selectedAgent !== 'all' && !STATE.agents.some((a) => a.id === STATE.selectedAgent)) {
-    STATE.selectedAgent = STATE.agents[0]?.id || 'admindj';
-  }
-
-  const listEl = $('people-list');
-  listEl.replaceChildren(
-    ...rows.map((r) => {
-      const isSelected = STATE.selectedAgent === r.id;
-      const isRunning = r.status === 'running';
-      const row = el('div', 'person-row' + (isSelected ? ' on' : ''));
-      row.setAttribute('role', 'option');
-      row.setAttribute('aria-selected', String(isSelected));
-      row.tabIndex = 0;
-
-      const ava = el('div', 'ava', initials(r.nama));
-      ava.style.background = r.warna;
-
-      const textWrap = el('div', 'person-text');
-      textWrap.append(el('div', 'person-name', r.nama), el('div', 'person-sub muted', r.peran));
-
-      const toggleBtn = el('button', 'camp-toggle-btn');
-      toggleBtn.type = 'button';
-      toggleBtn.title = isRunning ? `Pause / Hold campaign ${r.nama}` : `Start campaign ${r.nama}`;
-      toggleBtn.append(svgIcon(isRunning ? 'pause' : 'play'));
-      const stack = el('span', 'ct-stack');
-      stack.append(el('span', 'ct-top', isRunning ? 'Pause' : 'Start'), el('span', 'ct-sub', 'Campaign'));
-      toggleBtn.append(stack);
-
-      toggleBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        STATE.selectedAgent = r.id;
-        quickSetCampaignStatus(r.id, isRunning ? 'paused' : 'running', toggleBtn);
-      });
-
-      const num = el('span', 'person-num', r.ratio);
-      num.title = 'Laporan Selesai / Total Laporan';
-
-      row.append(ava, textWrap, toggleBtn, num);
-
-      const selectThis = () => {
-        STATE.selectedAgent = r.id;
-        renderOverview();
-      };
-      row.addEventListener('click', selectThis);
-      row.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          selectThis();
-        }
-      });
-      return row;
-    })
-  );
-
-  renderCampaignDetailPanel();
-}
-
-function renderCampaignDetailPanel() {
-  const selId = STATE.selectedAgent;
-  const meta = agentById(selId);
-  const draft = getDraftFor(selId);
-
-  $('p-ava').textContent = initials(meta.nama);
-  $('p-ava').style.background = meta.warna || 'rgba(255,255,255,0.22)';
-  $('p-name').textContent = meta.nama;
-  $('p-role').textContent = meta.peran;
-  $('p-divisi').textContent = meta.divisi || 'Pekerja';
-  $('p-code').textContent = `#${meta.code}`;
-
-  // Caption textarea & counter
-  const capEl = $('c-caption');
-  if (document.activeElement !== capEl || capEl.value !== draft.caption) {
-    capEl.value = draft.caption;
-  }
-  updateCaptionCounter();
-
-  // Image Campaign Box
-  renderCampaignMediaBox(draft);
-
-  // Channels & Unsaved badge
-  document.querySelectorAll('[data-chan]').forEach((btn) => {
-    const on = (draft.channels || []).includes(btn.dataset.chan);
-    btn.setAttribute('aria-pressed', String(on));
-  });
-
-  $('c-dirty-indicator').hidden = !draft.dirty;
-}
-
-function updateCaptionCounter() {
-  const len = ($('c-caption').value || '').length;
-  $('c-char-count').textContent = `${len.toLocaleString('id-ID')} / 2.200`;
-}
-
-function resolveDraftMediaDisplay(draft) {
-  if (draft.pendingFile) {
-    const dims =
-      draft.pendingDims?.width && draft.pendingDims?.height
-        ? `${draft.pendingDims.width} × ${draft.pendingDims.height} · `
-        : '';
-    return {
-      hasMedia: true,
-      isPending: true,
-      fileName: draft.pendingFile.name,
-      metaText: `${dims}${fmtSize(draft.pendingFile.size)} (siap di-save ke Drive)`,
-      previewUrl: draft.pendingPreviewUrl,
-      isVideo: (draft.pendingFile.type || '').startsWith('video/'),
-      driveUrl: GDRIVE_FOLDER_URL,
-    };
-  }
-  if (draft.mediaId) {
-    const m = STATE.media.find((x) => x.id === draft.mediaId);
-    if (m) {
-      const dims = m.width && m.height ? `${m.width} × ${m.height} · ` : '';
-      return {
-        hasMedia: true,
-        isPending: false,
-        fileName: m.fileName,
-        metaText: `${dims}${fmtSize(m.size)}`,
-        previewUrl: m.previewUrl || `/api/media/raw?id=${encodeURIComponent(m.id)}`,
-        rawUrl: `/api/media/raw?id=${encodeURIComponent(m.id)}`,
-        isVideo: (m.mimeType || '').startsWith('video/'),
-        driveUrl: m.driveViewUrl || GDRIVE_FOLDER_URL,
-      };
-    }
-  }
-  return {
-    hasMedia: false,
-    isPending: false,
-    fileName: '',
-    metaText: '',
-    previewUrl: null,
-    isVideo: false,
-    driveUrl: GDRIVE_FOLDER_URL,
-  };
-}
-
-function renderCampaignMediaBox(draft) {
-  const info = resolveDraftMediaDisplay(draft);
-  const thumb = $('c-thumb-box');
-  thumb.replaceChildren();
-
-  if (info.hasMedia && info.previewUrl) {
-    if (info.isVideo) {
-      const v = document.createElement('video');
-      v.src = info.rawUrl || info.previewUrl;
-      v.muted = true;
-      v.playsInline = true;
-      thumb.append(v);
-    } else {
-      const img = document.createElement('img');
-      img.src = info.previewUrl;
-      img.alt = info.fileName;
-      img.onerror = () => {
-        if (info.rawUrl && img.src !== location.origin + info.rawUrl) {
-          img.src = info.rawUrl;
-        } else {
-          thumb.replaceChildren(makePlaceholderLandscapeSvg());
-        }
-      };
-      thumb.append(img);
-    }
-  } else {
-    thumb.append(makePlaceholderLandscapeSvg());
-  }
-
-  const nameEl = $('c-img-name');
-  nameEl.hidden = !info.hasMedia;
-  nameEl.textContent = info.fileName;
-  nameEl.title = info.fileName || '';
-  $('btn-img-preview').disabled = !info.hasMedia;
-  $('btn-img-delete').disabled = !info.hasMedia;
-}
-
-// Event Listeners inside Campaign Panel
-$('btn-focus-edit').addEventListener('click', () => {
-  const cap = $('c-caption');
-  cap.focus();
-  cap.setSelectionRange(cap.value.length, cap.value.length);
-});
-
-$('c-caption').addEventListener('input', () => {
-  const draft = getDraftFor(STATE.selectedAgent);
-  draft.caption = $('c-caption').value;
-  draft.dirty = true;
-  $('c-dirty-indicator').hidden = false;
-  updateCaptionCounter();
-});
-
-document.querySelectorAll('[data-chan]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const draft = getDraftFor(STATE.selectedAgent);
-    const ch = btn.dataset.chan;
-    const set = new Set(draft.channels || []);
-    if (set.has(ch) && set.size > 1) set.delete(ch);
-    else set.add(ch);
-    draft.channels = [...set];
-    draft.dirty = true;
-    renderCampaignDetailPanel();
-  });
-});
-
-$('btn-img-upload').addEventListener('click', () => $('c-file').click());
-
-$('c-file').addEventListener('change', async (e) => {
-  const file = e.target.files?.[0];
-  e.target.value = '';
-  if (!file) return;
-
-  const draft = getDraftFor(STATE.selectedAgent);
-  if (draft.pendingPreviewUrl) URL.revokeObjectURL(draft.pendingPreviewUrl);
-
-  const dims = await probeMediaDimensions(file);
-  draft.pendingFile = file;
-  draft.pendingPreviewUrl = URL.createObjectURL(file);
-  draft.pendingDims = dims;
-  draft.dirty = true;
-  renderCampaignDetailPanel();
-  toast(`File "${file.name}" dipilih — klik Save Campaign untuk menerapkan`);
-});
-
-function openActiveMediaPreview() {
-  const draft = getDraftFor(STATE.selectedAgent);
-  const info = resolveDraftMediaDisplay(draft);
-  if (!info.hasMedia) return;
-
-  $('mp-heading').textContent = info.fileName;
-  $('mp-meta').textContent = info.metaText;
-  $('mp-drive-link').href = info.driveUrl || GDRIVE_FOLDER_URL;
-
-  const stage = $('mp-stage');
-  stage.replaceChildren();
-  if (info.isVideo) {
-    const v = document.createElement('video');
-    v.src = info.rawUrl || info.previewUrl;
-    v.controls = true;
-    v.autoplay = true;
-    stage.append(v);
-  } else {
-    const img = document.createElement('img');
-    img.src = info.previewUrl;
-    img.alt = info.fileName;
-    if (info.rawUrl) {
-      img.onerror = () => {
-        img.onerror = null;
-        img.src = info.rawUrl;
-      };
-    }
-    stage.append(img);
-  }
-  openModal('modal-preview');
-}
-
-$('btn-img-preview').addEventListener('click', openActiveMediaPreview);
-$('c-thumb-box').addEventListener('click', () => {
-  const draft = getDraftFor(STATE.selectedAgent);
-  if (resolveDraftMediaDisplay(draft).hasMedia) openActiveMediaPreview();
-  else $('c-file').click();
-});
-
-$('btn-img-delete').addEventListener('click', () => {
-  const draft = getDraftFor(STATE.selectedAgent);
-  if (draft.pendingPreviewUrl) URL.revokeObjectURL(draft.pendingPreviewUrl);
-  draft.pendingFile = null;
-  draft.pendingPreviewUrl = null;
-  draft.pendingDims = null;
-  draft.mediaId = null;
-  draft.dirty = true;
-  renderCampaignDetailPanel();
-  toast('Gambar dihapus dari draft — klik Save Campaign untuk menyimpan');
-});
-
-$('btn-camp-discard').addEventListener('click', () => {
-  resetDraftFor(STATE.selectedAgent);
-  renderCampaignDetailPanel();
-  toast('Edit dibatalkan — kembali ke konten campaign yang tersimpan');
-});
-
-$('btn-camp-save').addEventListener('click', async () => {
-  const targetId = STATE.selectedAgent;
-  const draft = getDraftFor(targetId);
-  const saveBtn = $('btn-camp-save');
-  const discardBtn = $('btn-camp-discard');
-  const saveLbl = $('btn-camp-save-lbl');
-
-  saveBtn.disabled = true;
-  discardBtn.disabled = true;
-  saveLbl.textContent = 'Menyimpan...';
-
-  try {
-    let finalMediaId = draft.mediaId;
-
-    if (draft.pendingFile) {
-      $('c-upload-wrap').hidden = false;
-      $('c-upload-fill').style.width = '8%';
-      $('c-upload-txt').textContent = `Mengunggah "${draft.pendingFile.name}" ke Google Drive VPS-DIMSUM...`;
-
-      const med = await uploadSingleFile(
-        draft.pendingFile,
-        {
-          agentId: targetId,
-          width: draft.pendingDims?.width || null,
-          height: draft.pendingDims?.height || null,
-        },
-        (p) => {
-          $('c-upload-fill').style.width = `${Math.max(8, Math.round(p * 100))}%`;
-        }
-      );
-      finalMediaId = med.id;
-    }
-
-    $('c-upload-txt').textContent = 'Menyinkronkan campaign ke vps-dimsum...';
-    await api(`/api/campaigns/${encodeURIComponent(targetId)}`, {
-      method: 'PATCH',
-      json: {
-        caption: draft.caption,
-        mediaId: finalMediaId,
-        channels: draft.channels,
-      },
-    });
-
-    resetDraftFor(targetId);
-    await refreshState(true);
-    const labelName = targetId === 'all' ? `Semua ${STATE.agents.length || 6} Muse` : agentById(targetId).nama;
-    toast(`Campaign ${labelName} berhasil disimpan & disinkronkan!`);
-  } catch (err) {
-    toast('Gagal menyimpan campaign: ' + err.message);
-  } finally {
-    $('c-upload-wrap').hidden = true;
-    saveBtn.disabled = false;
-    discardBtn.disabled = false;
-    saveLbl.textContent = 'Save Campaign';
-  }
-});
-
-// ---------------- Media Library (Google Drive VPS-DIMSUM) ----------------
-
-function renderMediaLibrary() {
-  const d = STATE.drive || {};
-  $('drive-banner-desc').textContent = d.configured
-    ? `Terhubung aktif (${d.mode}) ke folder Google Drive VPS-DIMSUM (${d.folderId}). Setiap upload baru otomatis tersimpan di Google Drive & /data/workspace/media.`
-    : `Mode staging VM aktif (${d.pendingSyncCount || 0} file menunggu sync). Klik "Koneksi Drive" bila ingin menautkan ulang Google Drive.`;
-
-  const grid = $('media-grid');
-  if (!STATE.media.length) {
-    const empty = el('div', 'card');
-    empty.append(
-      el('h3', null, 'Belum ada gambar / video campaign yang diunggah'),
-      el('p', 'muted small', 'Unggah gambar dari panel Edit Campaign di Overview atau klik tombol "Upload Media Baru" di atas.')
-    );
-    grid.replaceChildren(empty);
-    return;
-  }
-
-  grid.replaceChildren(
-    ...STATE.media.map((m) => {
-      const card = el('article', 'media-card');
-      const prev = el('div', 'media-preview');
-
-      if ((m.mimeType || '').startsWith('image/')) {
-        const img = document.createElement('img');
-        img.src = m.previewUrl;
-        img.alt = m.fileName;
-        img.loading = 'lazy';
-        img.onerror = () => {
-          img.onerror = null;
-          img.src = `/api/media/raw?id=${encodeURIComponent(m.id)}`;
-        };
-        prev.append(img);
-      } else if ((m.mimeType || '').startsWith('video/')) {
-        const vid = document.createElement('video');
-        vid.src = `/api/media/raw?id=${encodeURIComponent(m.id)}`;
-        vid.controls = true;
-        vid.preload = 'metadata';
-        prev.append(vid);
-      } else {
-        prev.append(svgIcon('clip', 'width:40px;height:40px;color:var(--blue)'));
-      }
-
-      const body = el('div', 'media-body');
-      const syncChip = el(
-        'span',
-        `chip ${m.driveStatus === 'synced' ? 'c-done' : 'c-paused'}`,
-        m.driveStatus === 'synced' ? 'Tersimpan di Google Drive' : 'Tersimpan di VM'
-      );
-      syncChip.style.alignSelf = 'flex-start';
-
-      const usedBy = STATE.agents.filter((a) => a.campaign?.mediaId === m.id).map((a) => a.nama);
-      const dims = m.width && m.height ? `${m.width} × ${m.height} · ` : '';
-
-      body.append(
-        syncChip,
-        el('div', 'task-title', m.fileName),
-        el('div', 'muted small', `${dims}${fmtSize(m.size)} · ${fmtDT(m.createdAt)}`),
-        el('div', 'small', usedBy.length ? `Aktif dipakai oleh: ${usedBy.join(', ')}` : 'Tersedia di pustaka Drive VPS-DIMSUM')
-      );
-
-      const acts = el('div', 'task-actions');
-      acts.style.marginTop = 'auto';
-
-      const openA = el('a', 'btn btn-sm btn-ghost', 'Buka di Drive');
-      openA.href = m.driveViewUrl || GDRIVE_FOLDER_URL;
-      openA.target = '_blank';
-      openA.rel = 'noopener';
-
-      const targetAg = STATE.selectedAgent === 'all' ? 'Semua Muse' : agentById(STATE.selectedAgent).nama;
-      const useBtn = el('button', 'btn btn-sm btn-blue', `Pakai di ${targetAg}`);
-      useBtn.type = 'button';
-      useBtn.addEventListener('click', async () => {
-        useBtn.disabled = true;
-        try {
-          await api(`/api/campaigns/${encodeURIComponent(STATE.selectedAgent)}`, {
-            method: 'PATCH',
-            json: { mediaId: m.id },
-          });
-          resetDraftFor(STATE.selectedAgent);
-          await refreshState(true);
-          switchView('overview');
-          toast(`"${m.fileName}" dipasang sebagai Image Campaign ${targetAg}`);
-        } catch (err) {
-          toast(err.message);
-        } finally {
-          useBtn.disabled = false;
-        }
-      });
-
-      acts.append(openA, useBtn);
-      body.append(acts);
-      card.append(prev, body);
-      return card;
-    })
-  );
-}
-
-// ---------------- Reports, Kanban & Team Directory ----------------
-
-let repFilter = 'all';
-
-function detectReportCategory(name) {
-  if (name.toUpperCase().startsWith('RENCANA_') || /akan datang|upcoming|jadwal|rencana/i.test(name)) return 'upcoming';
-  return 'done';
-}
-
-function detectReportAgent(name, preview = '') {
-  const s = `${name} ${preview.slice(0, 250)}`.toLowerCase();
-  if (s.includes('admindj') || s.includes('admin dj') || s.includes('admin_dj')) return 'Admin DJ';
-  if (s.includes('jingle')) return 'Bikin Jingle';
-  if (s.includes('indovoiceover') || s.includes('voiceover')) return 'Indovoiceover';
-  if (s.includes('printpose') || s.includes('print')) return 'Print & Pose';
-  if (s.includes('instadeck')) return 'Instadeck';
-  if (s.includes('fluxy')) return 'Fluxy';
-  return 'Tim Muse';
-}
-
-document.querySelectorAll('[data-rep]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    repFilter = btn.dataset.rep;
-    document.querySelectorAll('[data-rep]').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
-    renderOutputsAndLogs();
-  });
-});
-
-function renderOutputsAndLogs() {
-  const allItems = [
-    ...(STATE.reports || []).map((x) => ({
-      ...x,
-      folder: 'reports',
-      cat: detectReportCategory(x.name),
-      muse: detectReportAgent(x.name, x.preview),
-    })),
-    ...(STATE.results || []).map((x) => ({
-      ...x,
-      folder: 'results',
-      cat: 'done',
-      muse: detectReportAgent(x.name, x.preview),
-    })),
-  ].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
-
-  const combined = allItems.filter((item) => repFilter === 'all' || item.cat === repFilter);
-
-  $('outputs-list').replaceChildren(
-    ...(combined.length
-      ? combined.map((item) => {
-          const box = el('div', 'task-card');
-          const top = el('div');
-          top.style.display = 'flex';
-          top.style.justifyContent = 'space-between';
-          top.style.alignItems = 'flex-start';
-          top.style.gap = '10px';
-
-          const left = el('div');
-          left.append(
-            el('div', 'task-title', item.name),
-            el('div', 'muted small', `${item.muse} · /data/workspace/${item.folder} · ${fmtSize(item.size)} · ${fmtDT(item.updatedAt)}`)
-          );
-          const chip = el(
-            'span',
-            `chip ${item.cat === 'upcoming' ? 'c-in-progress' : 'c-done'}`,
-            item.cat === 'upcoming' ? 'Akan Datang' : 'Sudah Dikerjakan'
-          );
-          top.append(left, chip);
-          box.append(top);
-
-          if (item.preview) {
-            const body = el('div', 'task-body', item.preview);
-            const isLong = item.preview.length > 360;
-            if (isLong) {
-              body.hidden = true;
-              const tog = el('button', 'text-link', 'Buka isi laporan lengkap');
-              tog.type = 'button';
-              tog.addEventListener('click', () => {
-                body.hidden = !body.hidden;
-                tog.textContent = body.hidden ? 'Buka isi laporan lengkap' : 'Tutup isi laporan';
-              });
-              box.append(tog, body);
-            } else {
-              box.append(body);
-            }
-          }
-          return box;
-        })
-      : [el('p', 'muted small', 'Belum ada laporan pada kategori ini di /data/workspace/reports.')])
-  );
-
-  $('kanban-raw').textContent = STATE.kanbanMd || 'KANBAN.md kosong.';
-
-  $('activity-list').replaceChildren(
-    ...(STATE.activity.length
-      ? STATE.activity.map((ac) => {
-          const row = el('div', 'file-row');
-          row.append(el('span', null, ac.text), el('span', 'muted small', fmtDT(ac.at)));
-          return row;
-        })
-      : [el('p', 'muted small', 'Belum ada riwayat perubahan campaign.')])
-  );
-}
-
-function makeMetaPill(iconName, k, v) {
-  const p = el('div', 'meta-pill');
-  const mi = el('span', 'mi');
-  mi.append(svgIcon(iconName));
-  const txt = el('div');
-  txt.append(el('div', 'mk', k), el('div', 'mv', v));
-  p.append(mi, txt);
-  return p;
-}
-
-function renderTeamDirectory() {
-  $('muse-grid').replaceChildren(
-    ...STATE.agents.map((a) => {
-      const c = a.campaign || { status: 'running', channels: ['WhatsApp', 'Email', 'Instagram'] };
-      const st = c.status || 'running';
-      const rep = countAgentReports(a.fileKey);
-      const card = el('div', 'card');
-
-      const head = el('div', 'panel-who');
-      head.style.justifyContent = 'space-between';
-      const left = el('div', 'panel-who');
-      const ava = el('div', 'ava', initials(a.nama));
-      ava.style.background = a.warna;
-      const tWrap = el('div');
-      tWrap.append(el('h2', null, a.nama), el('div', 'muted small', `#${a.code} · ${a.divisi}`));
-      left.append(ava, tWrap);
-
-      const chipCls = st === 'running' ? 'c-running' : st === 'paused' ? 'c-paused' : 'c-stopped';
-      head.append(left, el('span', `chip ${chipCls}`, STATUS_LABEL[st]));
-
-      const pRole = el('p', 'muted', a.peran);
-      pRole.style.margin = '12px 0';
-
-      const stats = el('div', 'task-meta');
-      stats.append(
-        makeMetaPill('send', 'Channel', (c.channels || ['WA', 'Email', 'IG']).join(', ')),
-        makeMetaPill('doc', 'Laporan', `${rep.done} selesai · ${rep.total - rep.done} rencana`),
-        makeMetaPill('clock', 'Check-in VM', a.lastSeenAt ? fmtDT(a.lastSeenAt) : 'Aktif tiap jam')
-      );
-
-      const acts = el('div', 'task-actions');
-      const bOpen = el('button', 'btn btn-blue btn-sm', 'Atur Campaign');
-      bOpen.type = 'button';
-      bOpen.addEventListener('click', () => {
-        STATE.selectedAgent = a.id;
-        switchView('overview');
-      });
-
-      const bCopy = el('button', 'btn btn-ghost btn-sm', 'Salin Protokol Muse');
-      bCopy.type = 'button';
-      bCopy.addEventListener('click', () => {
-        const prompt = `Setiap jam (menit :00 WIB) dan sebelum mengirim campaign Sales/Marketing (Email/WhatsApp/Instagram), baca file \`/data/workspace/campaigns/${a.fileKey}.md\` di VM \`vps-dimsum\`. Jika status **PAUSED / HOLD** atau **STOPPED**, tahan pengiriman keluar sampai kembali **RUNNING**. Jika ada pembaruan Caption atau Image Campaign di Google Drive VPS-DIMSUM (${GDRIVE_FOLDER_URL}), gunakan versi terbaru tersebut. Tetap kirim laporan \`SELESAI_${a.fileKey}_...\` dan \`RENCANA_${a.fileKey}_...\` ke \`/data/workspace/reports/\`.`;
-        navigator.clipboard.writeText(prompt);
-        toast(`Protokol sinkronisasi ${a.nama} disalin`);
-      });
-
-      acts.append(bOpen, bCopy);
-      card.append(head, pRole, stats, acts);
-      return card;
-    })
-  );
-}
-
-// ---------------- Upload Engine (Direct Google Drive Resumable / Apps Script / Multi-Chunk VM) ----------------
-
-function fileToBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = String(reader.result || '');
-      resolve(res.includes(',') ? res.split(',')[1] : res);
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
-async function uploadSingleFile(file, meta = {}, onProgress) {
-  const init = await api('/api/media/init', {
-    method: 'POST',
-    json: {
-      fileName: file.name,
-      mimeType: file.type || 'application/octet-stream',
-      size: file.size,
-    },
-  });
-
-  let driveFileId = null;
-  let driveViewUrl = null;
-  let driveDownloadUrl = null;
-  let driveError = null;
-  let alreadyStagedOnVm = false;
-
-  // Strategy 1: Direct Browser -> Google Drive Resumable Upload
-  if (init.strategy === 'gdrive_resumable' && init.uploadUrl) {
-    try {
-      const uploaded = await new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open('PUT', init.uploadUrl, true);
-        xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
-        xhr.upload.onprogress = (ev) => {
-          if (ev.lengthComputable && onProgress) onProgress(ev.loaded / ev.total);
-        };
-        xhr.onload = () => {
-          if (xhr.status >= 200 && xhr.status < 300) {
-            resolve(JSON.parse(xhr.responseText || '{}'));
-          } else {
-            reject(new Error(`Google Drive HTTP ${xhr.status}`));
-          }
-        };
-        xhr.onerror = () => reject(new Error('Koneksi langsung ke Google Drive gagal'));
-        xhr.send(file);
-      });
-      driveFileId = uploaded.id;
-      driveViewUrl = uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`;
-      driveDownloadUrl = `https://drive.google.com/uc?export=download&id=${uploaded.id}`;
-    } catch (err) {
-      driveError = err.message;
-    }
-  }
-
-  // Strategy 2: Direct Browser -> Google Apps Script Web App (CORS text/plain)
-  if (init.strategy === 'apps_script_direct' && init.appsScriptUrl) {
-    try {
-      if (onProgress) onProgress(0.2);
-      const b64 = await fileToBase64(file);
-      if (onProgress) onProgress(0.5);
-      const gasRes = await fetch(init.appsScriptUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'upload',
-          secret: init.bridgeSecret,
-          folderId: init.folderId,
-          fileName: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          base64Data: b64,
-        }),
-      });
-      const out = await gasRes.json();
-      if (!out?.ok) throw new Error(out?.error || 'Apps Script menolak upload');
-      driveFileId = out.id;
-      driveViewUrl = out.webViewLink;
-      driveDownloadUrl = out.downloadLink;
-      if (onProgress) onProgress(0.92);
-    } catch (err) {
-      driveError = err.message;
-    }
-  }
-
-  // Strategy 3: Multi-Chunk Streaming into vps-dimsum (/data/workspace/media)
-  if (!driveFileId) {
-    const CHUNK_SIZE = 3 * 1024 * 1024;
-    const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
-    for (let idx = 0; idx < totalChunks; idx++) {
-      const slice = file.slice(idx * CHUNK_SIZE, Math.min(file.size, (idx + 1) * CHUNK_SIZE));
-      const ab = await slice.arrayBuffer();
-      const q = new URLSearchParams({ storedName: init.storedName, chunk: String(idx) });
-      const r = await fetch(`/api/media/stage?${q.toString()}`, {
-        method: 'PUT',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: ab,
-      });
-      if (!r.ok) {
-        const d = await r.json().catch(() => ({}));
-        throw new Error(d.error || `Gagal mengunggah bagian ${idx + 1}/${totalChunks}`);
-      }
-      if (onProgress) onProgress(((idx + 1) / totalChunks) * 0.9);
-    }
-    alreadyStagedOnVm = true;
-  }
-
-  const fin = await api('/api/media/finalize', {
-    method: 'POST',
-    json: {
-      mediaId: init.mediaId,
-      storedName: init.storedName,
-      localPath: init.localPath,
-      fileName: file.name,
-      mimeType: file.type || 'application/octet-stream',
-      size: file.size,
-      width: meta.width || null,
-      height: meta.height || null,
-      driveFileId,
-      driveViewUrl,
-      driveDownloadUrl,
-      driveError,
-      alreadyStagedOnVm,
-      agentId: meta.agentId || 'all',
-    },
-  });
-  if (onProgress) onProgress(1);
-  return fin.media;
-}
-
-// ---------------- Modals Management ----------------
-
-function openModal(id) {
-  $(id).hidden = false;
-}
-function closeModals() {
-  document.querySelectorAll('.scrim').forEach((s) => {
-    s.hidden = true;
-  });
-  $('mp-stage').replaceChildren();
-}
-document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeModals));
-document.querySelectorAll('.scrim').forEach((s) =>
-  s.addEventListener('click', (e) => {
-    if (e.target === s) closeModals();
-  })
-);
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeModals();
-});
-
-// Standalone Media Upload Modal
-function openStandaloneUploadModal() {
-  $('form-upload-only').reset();
-  populateSelects();
-  $('u-bar').hidden = true;
-  setMsg($('u-msg'), '');
-  openModal('modal-upload');
-}
-
-$('btn-open-upload-modal').addEventListener('click', openStandaloneUploadModal);
-$('btn-top-upload').addEventListener('click', openStandaloneUploadModal);
-
-$('form-upload-only').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const file = $('u-files').files?.[0];
-  if (!file) return;
-  const target = $('u-agent').value;
-  const btn = $('btn-submit-upload');
-  const msg = $('u-msg');
-  btn.disabled = true;
-  $('u-bar').hidden = false;
-
-  try {
-    setMsg(msg, `Mengunggah "${file.name}" ke Google Drive VPS-DIMSUM...`);
-    const dims = await probeMediaDimensions(file);
-    const med = await uploadSingleFile(
-      file,
-      {
-        agentId: target === 'library_only' ? 'all' : target,
-        width: dims.width,
-        height: dims.height,
-      },
-      (p) => {
-        $('u-fill').style.width = `${Math.round(p * 100)}%`;
-      }
-    );
-
-    if (target !== 'library_only') {
-      setMsg(msg, 'Memasang media ke campaign aktif...');
-      await api(`/api/campaigns/${encodeURIComponent(target)}`, {
-        method: 'PATCH',
-        json: { mediaId: med.id },
-      });
-      resetDraftFor(target);
-    }
-
-    closeModals();
-    await refreshState(true);
-    toast(
-      target === 'library_only'
-        ? `"${file.name}" tersimpan di Google Drive VPS-DIMSUM`
-        : `"${file.name}" diunggah & dipasang ke campaign!`
-    );
-  } catch (err) {
-    setMsg(msg, err.message, 'err');
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-$('btn-sync-drive').addEventListener('click', async () => {
-  const btn = $('btn-sync-drive');
-  btn.disabled = true;
-  try {
-    const res = await api('/api/drive/sync', { method: 'POST' });
-    await refreshState(true);
-    toast(`Sync selesai: ${res.synced}/${res.totalPending} file tersinkron ke Google Drive VPS-DIMSUM`);
-  } catch (err) {
-    toast(err.message);
-    openDriveModal();
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-// Google Drive Bridge Settings Modal
-function syncDrivePanes() {
-  const m = $('drv-mode').value;
-  $('drv-pane-script').hidden = m !== 'apps_script';
-  $('drv-pane-oauth').hidden = m !== 'oauth';
-  $('drv-pane-sa').hidden = m !== 'service_account';
-}
-$('drv-mode').addEventListener('change', syncDrivePanes);
-
-function openDriveModal() {
-  const d = STATE.drive || {};
-  $('drv-mode').value = d.mode && d.mode !== 'none' && d.mode !== 'env' ? d.mode : 'apps_script';
-  $('drv-folder').value = d.folderId || '13gd4ud4YdFth9FLFZaPjwztvewQ4PSlP';
-  $('gas-template').textContent = d.appsScriptTemplate || '';
-  syncDrivePanes();
-  setMsg(
-    $('drv-msg'),
-    d.configured
-      ? `Terhubung aktif (${d.mode})${d.lastTestedAt ? ` · Terverifikasi ${fmtDT(d.lastTestedAt)}` : ''}`
-      : 'Belum terhubung. Salin kode Apps Script di atas ke script.google.com lalu tempel Web App URL-nya.',
-    d.configured ? 'ok' : ''
-  );
-  openModal('modal-drive');
-}
-
-$('btn-drive-settings').addEventListener('click', openDriveModal);
-$('btn-config-drive-2').addEventListener('click', openDriveModal);
-
-$('btn-copy-gas').addEventListener('click', () => {
-  navigator.clipboard.writeText($('gas-template').textContent);
-  toast('Kode Google Apps Script disalin ke clipboard!');
-});
-
-$('form-drive').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = $('btn-save-drv');
-  const msg = $('drv-msg');
-  btn.disabled = true;
-  setMsg(msg, 'Menguji koneksi ke folder Google Drive VPS-DIMSUM...');
-  try {
-    const out = await api('/api/drive/config', {
-      method: 'POST',
-      json: {
-        mode: $('drv-mode').value,
-        folderId: $('drv-folder').value.trim(),
-        appsScriptUrl: $('drv-script-url').value.trim(),
-        oauthJson: $('drv-oauth-json').value.trim(),
-        serviceAccountJson: $('drv-sa-json').value.trim(),
-      },
-    });
-    setMsg(msg, `Berhasil terhubung ke folder "${out.folderName}"!`, 'ok');
-    await refreshState(true);
-    toast('Google Drive VPS-DIMSUM berhasil terhubung!');
-  } catch (err) {
-    setMsg(msg, err.message, 'err');
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-// ---------------- Direct Control & Approval Center (Tanpa Browser Laptop Lama) ----------------
-
-const MUSE_GMAIL_HINT = {
-  admindj: 'sundayspinc@gmail.com',
-  jingle: 'bikinjingleindonesia@gmail.com',
-  indovoiceover: 'academy.indovoiceover@gmail.com',
-  printpose: 'pnpstudio2026@gmail.com',
-  instadeck: 'Akun Instadeck (aktif di server vps-dimsum)',
-  fluxy: 'Akun Fluxy (aktif di server vps-dimsum)',
-};
-
-const MUSE_GW_ACC = {
-  admindj: 'acc_admin_dj',
-  jingle: 'acc_bikin_jingle',
-  indovoiceover: 'acc_indovoiceover',
-  printpose: 'acc_print_pose',
-  instadeck: 'acc_instadeck',
-  fluxy: 'acc_fluxy',
-};
-
-function detectAgentObjFromFilename(name, preview = '') {
-  const s = `${name} ${preview.slice(0, 200)}`.toLowerCase();
-  return (
-    STATE.agents.find(
-      (a) =>
-        s.startsWith((a.prefix || a.id) + '-') ||
-        s.includes(a.id) ||
-        s.includes((a.fileKey || '').toLowerCase()) ||
-        s.includes((a.nama || '').toLowerCase())
-    ) || null
-  );
-}
-
-function renderControlCenter() {
-  const ctrl = STATE.control || {};
-  const questions = ctrl.questions || [];
-  const answered = ctrl.answeredQuestions || [];
-  const replies = ctrl.chatReplies || [];
-  const inbox = ctrl.inboxTasks || [];
-  const inProg = ctrl.inProgressTasks || [];
-  const wa = ctrl.waOutbox || { queued: 0, sent: 0, failed: 0 };
-
-  const kpiBox = $('ctrl-kpis');
-  if (kpiBox) {
-    const items = [
-      {
-        title: 'Menunggu Persetujuan Anda',
-        val: `${questions.length} Permintaan`,
-        sub: questions.length
-          ? 'Langsung setujui atau jawab di bawah tanpa buka browser lama'
-          : 'Semua pertanyaan Muse sudah terjawab',
-      },
-      {
-        title: 'Balasan Chat Muse',
-        val: `${replies.length} Balasan`,
-        sub: 'Tersimpan di /data/workspace/chat/ server vps-dimsum',
-      },
-      {
-        title: 'Antrean Tugas di Server',
-        val: `${inbox.length} Baru · ${inProg.length} Jalan`,
-        sub: 'Dieksekusi otomatis oleh jadwal rutin Muse',
-      },
-      {
-        title: 'Jalur WA Server (WAHA)',
-        val: `${wa.sent || 0} Terkirim · ${wa.queued || 0} Antre`,
-        sub: `Berjalan langsung dari server (08.00–21.00 WIB) · ${wa.failed || 0} kendala`,
-      },
-    ];
-    kpiBox.replaceChildren(
-      ...items.map((d) => {
-        const c = el('div', 'card');
-        c.append(el('div', 'muted small', d.title), el('div', 'gw-kpi-val', d.val), el('div', 'muted small', d.sub));
-        return c;
-      })
-    );
-  }
-
-  if ($('ctrl-answered-count')) {
-    $('ctrl-answered-count').textContent = String(answered.length);
-  }
-
-  // 1. Open Questions / Approval Requests
-  const qList = $('ctrl-questions-list');
-  if (qList) {
-    if (!questions.length) {
-      const empty = el('div', 'file-row');
-      empty.append(
-        el('span', null, 'Tidak ada permintaan persetujuan yang tertahan saat ini. Semua Muse berjalan sesuai aturan campaign.'),
-        el('span', 'chip c-done', 'Bersih')
-      );
-      qList.replaceChildren(empty);
-    } else {
-      qList.replaceChildren(
-        ...questions.map((q) => {
-          const ag = detectAgentObjFromFilename(q.name, q.preview);
-          const card = el('div', 'q-approval-card');
-
-          const head = el('div');
-          head.style.display = 'flex';
-          head.style.justifyContent = 'space-between';
-          head.style.alignItems = 'flex-start';
-          head.style.gap = '10px';
-          head.style.flexWrap = 'wrap';
-
-          const left = el('div');
-          left.append(
-            el('div', 'task-title', q.name),
-            el('div', 'muted small', `${ag ? `${ag.nama} (#${ag.code})` : 'Tim Muse'} · ${fmtDT(q.updatedAt)} · ${fmtSize(q.size)}`)
-          );
-          head.append(left, el('span', 'chip c-paused', 'Menunggu Keputusan CEO'));
-          card.append(head);
-
-          const body = el('div', 'code-block', q.preview || '(File kosong)');
-          body.style.maxHeight = '320px';
-          body.style.overflowY = 'auto';
-          body.style.whiteSpace = 'pre-wrap';
-          card.append(body);
-
-          const replyBox = el('div', 'q-reply-box');
-          const ta = el('textarea', 'in');
-          ta.rows = 3;
-          ta.placeholder = 'Tulis keputusan / jawaban Anda di sini, atau klik tombol persetujuan cepat di bawah...';
-
-          const presets = el('div');
-          presets.style.display = 'flex';
-          presets.style.gap = '8px';
-          presets.style.flexWrap = 'wrap';
-
-          const bPresetOk = el('button', 'btn btn-sm btn-ghost', 'Isi: Setujui Rekomendasi / Draf Muse');
-          bPresetOk.type = 'button';
-          bPresetOk.onclick = () => {
-            ta.value =
-              'DISETUJUI oleh Owner lewat Dashboard CEO. Silakan jalankan sesuai rekomendasi/draf yang diajukan pada file pertanyaan ini, tetap patuhi aturan anti-duplikat dan status gate campaign.';
-            ta.focus();
-          };
-
-          const bPresetHold = el('button', 'btn btn-sm btn-ghost', 'Isi: Tahan Sementara');
-          bPresetHold.type = 'button';
-          bPresetHold.onclick = () => {
-            ta.value = 'TAHAN DULU sementara sampai ada instruksi lanjutan dari Owner lewat Dashboard.';
-            ta.focus();
-          };
-          presets.append(bPresetOk, bPresetHold);
-
-          const foot = el('div');
-          foot.style.display = 'flex';
-          foot.style.justifyContent = 'flex-end';
-          foot.style.gap = '8px';
-          foot.style.flexWrap = 'wrap';
-
-          const bSendAns = el('button', 'btn btn-blue btn-sm');
-          bSendAns.type = 'button';
-          bSendAns.append(svgIcon('check', 'width:15px;height:15px'), 'Setujui & Kirim Jawaban ke Muse');
-          bSendAns.onclick = async () => {
-            const val = ta.value.trim();
-            if (!val) {
-              toast('Klik salah satu tombol isi cepat atau tulis keputusan Anda terlebih dahulu.');
-              ta.focus();
-              return;
-            }
-            bSendAns.disabled = true;
-            try {
-              const out = await api('/api/control/answer', {
-                method: 'POST',
-                json: {
-                  questionFile: q.name,
-                  agentId: ag?.id || '',
-                  decision: 'approved',
-                  answerText: val,
-                  archiveQuestion: true,
-                },
-              });
-              await refreshState(true);
-              toast(`Keputusan terkirim ke ${out.agent} (tasks/inbox/${out.taskName})`);
-            } catch (err) {
-              toast(err.message);
-            } finally {
-              bSendAns.disabled = false;
-            }
-          };
-
-          foot.append(bSendAns);
-          replyBox.append(presets, ta, foot);
-          card.append(replyBox);
-          return card;
-        })
-      );
-    }
-  }
-
-  // 2. Answered History
-  const ansList = $('ctrl-answered-list');
-  if (ansList) {
-    ansList.replaceChildren(
-      ...(answered.length
-        ? answered.map((q) => {
-            const row = el('div', 'file-row');
-            row.append(
-              el('span', null, `${q.name} (${detectReportAgent(q.name, q.preview)})`),
-              el('span', 'muted small', fmtDT(q.updatedAt))
-            );
-            return row;
-          })
-        : [el('p', 'muted small', 'Belum ada arsip pertanyaan yang dijawab.')])
-    );
-  }
-
-  // 3. Chat Replies from Muse (/data/workspace/chat/*.reply.md)
-  const repBox = $('ctrl-replies-list');
-  if (repBox) {
-    repBox.replaceChildren(
-      ...(replies.length
-        ? replies.slice(0, 20).map((r) => {
-            const box = el('div', 'task-card');
-            const top = el('div');
-            top.style.display = 'flex';
-            top.style.justifyContent = 'space-between';
-            top.style.gap = '8px';
-            top.append(
-              el('strong', null, `${detectReportAgent(r.name, r.preview)} — ${r.name}`),
-              el('span', 'muted small', fmtDT(r.updatedAt))
-            );
-            const body = el('div', 'task-body', r.preview || '');
-            body.style.whiteSpace = 'pre-wrap';
-            box.append(top, body);
-            return box;
-          })
-        : [el('p', 'muted small', 'Belum ada balasan di /data/workspace/chat/. Kirim pesan dari formulir di kiri untuk mulai mengobrol lewat file.')])
-    );
-  }
-
-  // 4. Inbox & In-Progress Tasks Queue
-  if ($('ctrl-inbox-pill')) {
-    $('ctrl-inbox-pill').textContent = `${inbox.length} di inbox · ${inProg.length} dikerjakan`;
-  }
-  const qTasksBox = $('ctrl-tasks-queue');
-  if (qTasksBox) {
-    const merged = [
-      ...inbox.map((t) => ({ ...t, stage: 'Menunggu Dibaca Muse (inbox)' })),
-      ...inProg.slice(0, 12).map((t) => ({ ...t, stage: 'Sedang Aktif (in-progress)' })),
-    ];
-    qTasksBox.replaceChildren(
-      ...(merged.length
-        ? merged.map((t) => {
-            const row = el('div', 'file-row');
-            row.append(
-              el('span', null, `${t.name}`),
-              el('span', `chip ${t.stage.includes('inbox') ? 'c-paused' : 'c-in-progress'}`, t.stage)
-            );
-            return row;
-          })
-        : [el('p', 'muted small', 'Antrean inbox bersih — semua tugas sudah diambil oleh Muse.')])
-    );
-  }
-
-  // 5. 6-Muse Control Channel Matrix
-  const matrix = $('ctrl-muse-matrix');
-  if (matrix) {
-    const gwAccs = STATE.gateway?.accounts || [];
-    matrix.replaceChildren(
-      ...STATE.agents.map((a) => {
-        const card = el('div', 'card');
-        const st = a.campaign?.status || 'running';
-        const gwAcc = gwAccs.find((x) => x.id === MUSE_GW_ACC[a.id]);
-        const has15mReply = replies.some((r) => r.name.toLowerCase().startsWith((a.prefix || a.id) + '-'));
-        const pendingQ = questions.filter((q) => detectAgentObjFromFilename(q.name, q.preview)?.id === a.id).length;
-
-        const head = el('div');
-        head.style.display = 'flex';
-        head.style.justifyContent = 'space-between';
-        head.style.alignItems = 'center';
-        head.style.gap = '8px';
-        head.append(
-          el('strong', null, `${a.nama} (#${a.code})`),
-          el('span', `chip ${st === 'running' ? 'c-running' : 'c-paused'}`, STATUS_LABEL[st])
-        );
-        card.append(head);
-
-        const chips = el('div');
-        chips.style.display = 'flex';
-        chips.style.flexWrap = 'wrap';
-        chips.style.gap = '6px';
-        chips.style.marginTop = '10px';
-        chips.append(
-          el('span', 'chip c-done', has15mReply ? 'Chat File 15m + Campaign Aktif' : 'Jalur File Campaign & Inbox Aktif'),
-          el(
-            'span',
-            `chip ${gwAcc?.status === 'active' ? 'c-done' : 'c-in-progress'}`,
-            gwAcc?.status === 'active' ? 'Browser Server: Login Aktif' : 'Browser Server: Mode File (Tanpa Browser)'
-          )
-        );
-        if (pendingQ > 0) {
-          chips.append(el('span', 'chip c-paused', `${pendingQ} Pertanyaan Menunggu`));
-        }
-        card.append(chips);
-
-        card.append(
-          el(
-            'div',
-            'muted small',
-            `Check-in terakhir di VM: ${a.lastSeenAt ? fmtDT(a.lastSeenAt) : 'Aktif'} · Login OTP Gmail: ${MUSE_GMAIL_HINT[a.id] || '-'}`
-          )
-        );
-
-        const acts = el('div', 'task-actions');
-        acts.style.marginTop = '10px';
-        const bMsg = el('button', 'btn btn-sm btn-blue', 'Kirim Perintah / Chat');
-        bMsg.type = 'button';
-        bMsg.onclick = () => {
-          if ($('ctrl-target')) $('ctrl-target').value = a.id;
-          $('ctrl-message')?.focus();
-        };
-        const bCamp = el('button', 'btn btn-sm btn-ghost', 'Edit Campaign');
-        bCamp.type = 'button';
-        bCamp.onclick = () => {
-          STATE.selectedAgent = a.id;
-          switchView('overview');
-        };
-        acts.append(bMsg, bCamp);
-        card.append(acts);
-        return card;
-      })
-    );
-  }
-}
-
-$('btn-toggle-answered')?.addEventListener('click', () => {
-  const w = $('ctrl-answered-wrap');
-  if (w) w.hidden = !w.hidden;
-});
-
-document.querySelectorAll('[data-quick-msg]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const ta = $('ctrl-message');
-    if (ta) {
-      ta.value = btn.dataset.quickMsg;
-      ta.focus();
-    }
-  });
-});
-
-$('form-ctrl-send')?.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = $('btn-ctrl-submit');
-  const msgEl = $('ctrl-message');
-  if (!msgEl?.value.trim()) return;
-  btn.disabled = true;
-  try {
-    const out = await api('/api/control/send', {
-      method: 'POST',
-      json: {
-        targetId: $('ctrl-target').value,
-        mode: $('ctrl-mode').value,
-        message: msgEl.value.trim(),
-        tryGateway: true,
-      },
-    });
-    msgEl.value = '';
-    await refreshState(true);
-    const nudgeNote = out.gatewayNudged?.length ? ` + dipicu langsung di browser server (${out.gatewayNudged.join(', ')})` : '';
-    toast(`Terkirim ke ${out.targetLabel} lewat Jalur File Server${nudgeNote}!`);
-  } catch (err) {
-    toast(err.message);
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-async function scanServerBrowserApprovals() {
-  const btn = $('btn-scan-browser-cards');
-  const box = $('ctrl-browser-cards');
-  if (!box) return;
-  if (btn) btn.disabled = true;
-  try {
-    const out = await api('/api/control/browser-approvals');
-    const cards = out.cards || [];
-    box.hidden = false;
-    if (!cards.length) {
-      const okRow = el('div', 'file-row');
-      okRow.append(
-        el('span', null, 'Tidak ada tombol/kartu persetujuan yang sedang tertahan di browser server vps-dimsum saat ini.'),
-        el('span', 'chip c-done', '0 Tertahan')
-      );
-      box.replaceChildren(okRow);
-      toast('Browser server vps-dimsum diperiksa: tidak ada kartu persetujuan tertahan');
-      return;
-    }
-    box.replaceChildren(
-      ...cards.map((c) => {
-        const wrap = el('div', 'q-approval-card');
-        wrap.append(
-          el('strong', null, `Kartu Persetujuan Langsung di Browser Server (${c.url || 'muse.ai'})`),
-          el('div', 'code-block', c.text || 'Meminta konfirmasi tindakan')
-        );
-        const acts = el('div', 'task-actions');
-        const bOk = el('button', 'btn btn-blue btn-sm', 'Setujui di Browser Server (Approve / Send)');
-        bOk.type = 'button';
-        bOk.onclick = async () => {
-          bOk.disabled = true;
-          try {
-            const r = await api('/api/control/browser-approvals', {
-              method: 'POST',
-              json: { tabId: c.tabId, cardIndex: c.cardIndex, decision: 'approve' },
-            });
-            if (!r.ok) throw new Error(r.error || 'Gagal menekan tombol');
-            toast(`Berhasil menekan "${r.clicked}" di browser server!`);
-            await scanServerBrowserApprovals();
-          } catch (err) {
-            toast(err.message);
-          } finally {
-            bOk.disabled = false;
-          }
-        };
-        const bNo = el('button', 'btn btn-ghost btn-sm', 'Tolak (Deny)');
-        bNo.type = 'button';
-        bNo.onclick = async () => {
-          bNo.disabled = true;
-          try {
-            const r = await api('/api/control/browser-approvals', {
-              method: 'POST',
-              json: { tabId: c.tabId, cardIndex: c.cardIndex, decision: 'deny' },
-            });
-            if (!r.ok) throw new Error(r.error || 'Gagal menolak');
-            toast(`Kartu ditolak ("${r.clicked}")`);
-            await scanServerBrowserApprovals();
-          } catch (err) {
-            toast(err.message);
-          } finally {
-            bNo.disabled = false;
-          }
-        };
-        acts.append(bOk, bNo);
-        wrap.append(acts);
-        return wrap;
-      })
-    );
-  } catch (err) {
-    toast(err.message);
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-$('btn-scan-browser-cards')?.addEventListener('click', scanServerBrowserApprovals);
-
-// ---------------- IVO Gateway Unified View (Bahasa Ramah Pengguna Awam) ----------------
-
-const GW_PANES = ['combos', 'chat', 'tasks', 'accounts', 'keys', 'requests'];
 
 const BRAND_DISPLAY = {
   'admin-dj': 'Admin DJ',
@@ -2012,962 +36,1926 @@ const BRAND_DISPLAY = {
   instadeck: 'Instadeck',
   fluxy: 'Fluxy',
   'muse-chat': 'Muse Chat Umum',
-  'muse-spark-1.3': 'Muse Spark (Cepat)',
-  'muse-image': 'Buat Gambar (Muse Image)',
-  'muse-video': 'Buat Video (Muse Video)',
+  'muse-spark-1.3': 'Muse Spark (cepat)',
+  'muse-image': 'Buat gambar (Muse Image)',
+  'muse-video': 'Buat video (Muse Video)',
 };
-
+const PROTECTED_COMBOS = ['admin-dj', 'bikin-jingle', 'indovoiceover', 'print-pose', 'instadeck', 'fluxy'];
 const STRATEGY_DISPLAY = {
-  affinity: 'Connect',
-  round_robin: 'Giliran Bergantian',
-  lru: 'Pilih Akun Paling Senggang',
-  fusion: 'Semua Akun Sekaligus (Boros Kuota)',
+  affinity: 'Satu akun tetap',
+  round_robin: 'Bergantian',
+  lru: 'Akun paling senggang',
+  fusion: 'Semua akun sekaligus',
 };
-
-const KIND_DISPLAY = {
-  chat: 'Obrolan & Teks',
-  image: 'Pembuatan Gambar',
-  video: 'Pembuatan Video',
-};
-
+const KIND_DISPLAY = { chat: 'Obrolan & teks', image: 'Pembuatan gambar', video: 'Pembuatan video' };
 const KEY_FRIENDLY_NAME = {
-  'claude-orchestrator': 'Asisten Otomatis (Claude)',
-  'dashdimsum-dashboard': 'Dashboard Utama CEO',
-  'om-bobi': 'Om Bobi',
-  ceo: 'CEO',
-  coo: 'COO',
-  cto: 'CTO',
-  legacy: 'Kunci Utama Server',
-  admin: 'Admin Pengelola',
+  'claude-orchestrator': 'Asisten otomatis (Claude)',
+  'dashdimsum-dashboard': 'Dashboard ini',
+  ceo: 'CEO', coo: 'COO', cto: 'CTO',
+  legacy: 'Kunci utama server',
+  admin: 'Admin pengelola',
+};
+const TASK_STATUS = {
+  queued: { label: 'Menunggu giliran', cls: 'info' },
+  running: { label: 'Dikerjakan', cls: 'pause' },
+  succeeded: { label: 'Selesai', cls: 'run' },
+  failed: { label: 'Gagal', cls: 'stop' },
+  cancelled: { label: 'Dibatalkan', cls: '' },
+};
+const WEBHOOK_STATUS = { delivered: 'Masuk dashboard', pending: 'Sedang dikirim', failed: 'Belum terkirim' };
+
+const APPROVE_TEXT = 'DISETUJUI oleh Owner lewat Dashboard. Silakan jalankan sesuai rekomendasi/draf yang diajukan pada permintaan ini, tetap patuhi aturan anti-duplikat dan status campaign.';
+const HOLD_TEXT = 'TAHAN DULU sementara sampai ada instruksi lanjutan dari Owner lewat Dashboard.';
+
+const TEMPLATES = [
+  { label: 'Laporan hari ini', text: 'Laporkan status pengiriman hari ini (Email & WhatsApp), sisa stok leads di sheet utama dan sheet riset cadangan, serta kendala bila ada.' },
+  { label: 'Jalankan kuota harian', text: 'Jalankan pengiriman campaign yang berstatus JALAN hari ini sesuai kuota harian dan aturan anti-duplikat. Bila jalur WA lambat, gunakan jalur cadangan outbox WA di server.' },
+  { label: 'Ide caption minggu ini', text: 'Buatkan 3 ide caption penawaran minggu ini untuk calon klien baru, lengkap dengan ajakan bertindak.' },
+];
+
+/* ---------------- State ---------------- */
+
+const S = {
+  data: emptyData(),
+  loaded: false,
+  lastSync: 0,
+  syncing: false,
+  syncError: '',
+  pendingRender: false,
 };
 
-const TASK_STATUS_DISPLAY = {
-  queued: 'Menunggu Giliran',
-  running: 'Sedang Dikerjakan',
-  succeeded: 'Selesai',
-  failed: 'Gagal',
-  cancelled: 'Dibatalkan',
+const UI = {
+  view: 'beranda',
+  sub: '',
+  repFilter: 'all',
+  repMuse: '',
+  repQ: '',
+  mediaQ: '',
+  compose: { mode: 'chat', target: '', text: '', idem: '', reply: null, sending: false },
+  answers: {},
+  answerOpen: {},
+  showAnswered: false,
+  browserCards: null,
+  gwReqRows: null,
+  gwFilter: { key: '', combo: '', status: '' },
+  expanded: {},
 };
 
-const WEBHOOK_STATUS_DISPLAY = {
-  delivered: 'Sudah Masuk Dashboard',
-  pending: 'Sedang Dikirim',
-  failed: 'Belum Terkirim',
-};
+const DRAFTS = {};
 
-function friendlyBrand(code) {
-  if (!code) return '—';
-  return BRAND_DISPLAY[code] || code;
+function emptyData() {
+  return {
+    agents: [], media: [], results: [], reports: [], activity: [], kanbanMd: '',
+    control: { questions: [], answeredQuestions: [], chatReplies: [], inboxTasks: [], inProgressTasks: [], waOutbox: { queued: 0, sent: 0, failed: 0 } },
+    drive: null, vm: null, gateway: null,
+  };
 }
 
-function friendlyKeyName(name) {
-  if (!name) return '—';
-  return KEY_FRIENDLY_NAME[name] || name;
+function normalize(raw) {
+  const d = { ...emptyData(), ...(raw || {}) };
+  d.agents = Array.isArray(d.agents) ? d.agents : [];
+  d.media = Array.isArray(d.media) ? d.media : [];
+  d.reports = Array.isArray(d.reports) ? d.reports : [];
+  d.results = Array.isArray(d.results) ? d.results : [];
+  d.activity = Array.isArray(d.activity) ? d.activity : [];
+  d.control = { ...emptyData().control, ...(d.control || {}) };
+  d.control.waOutbox = { queued: 0, sent: 0, failed: 0, ...(d.control.waOutbox || {}) };
+  return d;
 }
 
-function friendlyActivityPath(method, path) {
+/* ---------------- Alat bantu DOM ---------------- */
+
+const $ = (id) => document.getElementById(id);
+
+const PROPS = new Set(['value', 'checked', 'disabled', 'hidden', 'selected', 'readOnly', 'required', 'multiple', 'files']);
+
+function h(tag, props, ...kids) {
+  const n = document.createElement(tag);
+  if (props) {
+    for (const [k, v] of Object.entries(props)) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k === 'style') n.setAttribute('style', v);
+      else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2).toLowerCase(), v);
+      else if (PROPS.has(k)) n[k] = v;
+      else n.setAttribute(k, v === true ? '' : String(v));
+    }
+  }
+  for (const c of kids.flat(Infinity)) {
+    if (c === null || c === undefined || c === false || c === '') continue;
+    n.append(c instanceof Node ? c : String(c));
+  }
+  return n;
+}
+
+function icon(name, cls = '') {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('class', `ic ${cls}`.trim());
+  s.setAttribute('aria-hidden', 'true');
+  const u = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  u.setAttribute('href', `#i-${name}`);
+  s.append(u);
+  return s;
+}
+
+function btn(label, { cls = '', ic, onClick, type = 'button', title, disabled, ariaLabel } = {}) {
+  return h('button', { class: `btn ${cls}`.trim(), type, title, disabled, 'aria-label': ariaLabel, onclick: onClick }, ic ? icon(ic, 'ic-sm') : null, label);
+}
+
+function statusPill(st, labelOverride) {
+  const s = STATUS[st] || STATUS.unknown;
+  return h('span', { class: `status ${s.cls}` }, labelOverride || s.label);
+}
+
+function pill(text, cls = '') {
+  return h('span', { class: `status plain ${cls}` }, text);
+}
+
+function emptyState(ic, title, text, action) {
+  return h('div', { class: 'empty' }, icon(ic), h('h3', { text: title }), text ? h('p', { text }) : null, action || null);
+}
+
+/* ---------------- Format ---------------- */
+
+function fmtDT(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  return d.toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+function rel(iso) {
+  if (!iso) return '';
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return '';
+  const s = Math.round((Date.now() - t) / 1000);
+  if (s < 45) return 'baru saja';
+  if (s < 3600) return `${Math.round(s / 60)} mnt lalu`;
+  if (s < 86400) return `${Math.round(s / 3600)} jam lalu`;
+  if (s < 86400 * 7) return `${Math.round(s / 86400)} hari lalu`;
+  return fmtDT(iso);
+}
+
+function fmtSize(n) {
+  const b = Number(n || 0);
+  if (!b) return '';
+  if (b >= 1073741824) return (b / 1073741824).toFixed(1).replace('.', ',') + ' GB';
+  if (b >= 1048576) return (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
+  return Math.max(1, Math.round(b / 1024)) + ' KB';
+}
+
+function initials(name) {
+  const words = String(name || 'M').split(/[\s&]+/).filter(Boolean);
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return words.map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+}
+
+function prettyFileName(name) {
+  return String(name || '')
+    .replace(/\.(md|txt|json)$/i, '')
+    .replace(/^(SELESAI|RENCANA)_/i, '')
+    .replace(/[_-]+/g, ' ')
+    .trim();
+}
+
+function greeting() {
+  const hr = new Date().getHours();
+  if (hr < 11) return 'Selamat pagi';
+  if (hr < 15) return 'Selamat siang';
+  if (hr < 18) return 'Selamat sore';
+  return 'Selamat malam';
+}
+
+const isMobile = () => matchMedia('(max-width: 899px)').matches;
+
+/* ---------------- Data turunan ---------------- */
+
+const agents = () => S.data.agents;
+const nAgents = () => agents().length || 6;
+
+function statusOf(c) {
+  const st = c?.status;
+  return STATUS[st] ? st : 'unknown';
+}
+
+function agentById(id) {
+  if (id === 'all') {
+    return { id: 'all', code: `ALL-${nAgents()}`, nama: 'Semua Muse sekaligus', peran: `Terapkan ke ${nAgents()} Muse` };
+  }
+  return agents().find((a) => a.id === id) || null;
+}
+
+function savedCampaign(id) {
+  if (id === 'all') {
+    const list = agents().map((a) => a.campaign || {});
+    const sts = list.map(statusOf);
+    const same = (key) => list.length > 0 && list.every((c) => (c[key] || null) === (list[0][key] || null));
+    return {
+      status: sts.length && sts.every((s) => s === sts[0]) ? sts[0] : 'mixed',
+      caption: same('caption') ? list[0].caption || '' : '',
+      captionMixed: !same('caption'),
+      mediaId: same('mediaId') ? list[0].mediaId || null : null,
+      mediaMixed: !same('mediaId'),
+      channels: [...CFG.CHANNELS],
+      updatedAt: list.map((c) => c.updatedAt).filter(Boolean).sort().pop() || null,
+    };
+  }
+  const a = agentById(id);
+  return { status: 'unknown', caption: '', mediaId: null, channels: [...CFG.CHANNELS], updatedAt: null, ...(a?.campaign || {}) };
+}
+
+function mediaById(id) {
+  if (!id) return null;
+  return S.data.media.find((m) => m.id === id) || agents().map((a) => a.campaign?.media).find((m) => m?.id === id) || null;
+}
+
+function detectAgent(name, preview = '') {
+  const s = `${name} ${String(preview).slice(0, 250)}`.toLowerCase();
+  return agents().find((a) =>
+    s.startsWith((a.prefix || a.id) + '-') ||
+    s.includes(a.id) ||
+    (a.fileKey && s.includes(a.fileKey.toLowerCase())) ||
+    (a.nama && s.includes(a.nama.toLowerCase()))
+  ) || null;
+}
+
+function reportCategory(name) {
+  return /^RENCANA_/i.test(name) || /akan datang|upcoming|jadwal|rencana/i.test(name) ? 'upcoming' : 'done';
+}
+
+function reportCounts(a) {
+  const key = (a.fileKey || a.id || '').toUpperCase();
+  const mine = S.data.reports.filter((r) => String(r.name || '').toUpperCase().includes(key));
+  const done = mine.filter((r) => reportCategory(r.name) === 'done').length;
+  return { done, planned: mine.length - done };
+}
+
+function friendlyBrand(code) { return code ? BRAND_DISPLAY[code] || code : '—'; }
+function friendlyKey(name) { return name ? KEY_FRIENDLY_NAME[name] || name : '—'; }
+
+function driveFolderUrl() {
+  const d = S.data.drive || {};
+  if (d.folderUrl && /^https:\/\/drive\.google\.com\//.test(d.folderUrl)) return d.folderUrl;
+  return d.folderId ? `https://drive.google.com/drive/folders/${encodeURIComponent(d.folderId)}` : null;
+}
+
+function gw() { return S.data.gateway || { reachable: false }; }
+
+function chatBrands() {
+  const combos = gw().combos || [];
+  const list = combos.filter((c) => (c.kind || 'chat') === 'chat').map((c) => ({ val: c.name, label: friendlyBrand(c.name) }));
+  return list.length ? list : PROTECTED_COMBOS.map((v) => ({ val: v, label: friendlyBrand(v) }));
+}
+
+/* ---------------- API ---------------- */
+
+async function api(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  const init = { credentials: 'same-origin', ...opts, headers };
+  if (opts.json !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    init.body = JSON.stringify(opts.json);
+    delete init.json;
+  }
+  let res;
+  try {
+    res = await fetch(path, init);
+  } catch {
+    throw new Error('Tidak bisa terhubung ke server. Periksa koneksi internet Anda.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && !path.includes('/api/auth/')) {
+    showLogin('Sesi Anda berakhir. Silakan masuk lagi.');
+    throw new Error('Sesi berakhir.');
+  }
+  if (!res.ok) throw new Error(data.error || `Permintaan gagal (kode ${res.status}).`);
+  return data;
+}
+
+const gwAction = (action, payload = {}) => api('/api/gateway/action', { method: 'POST', json: { action, ...payload } });
+
+/* ---------------- Toast & dialog ---------------- */
+
+let toastTimer;
+function toast(msg, { kind = '', action, ms = 3800 } = {}) {
+  const t = $('toast');
+  clearTimeout(toastTimer);
+  t.className = `toast ${kind}`.trim();
+  t.replaceChildren(h('span', { text: msg }));
+  if (action) {
+    t.append(h('button', { type: 'button', text: action.label, onclick: () => { t.hidden = true; action.fn(); } }));
+  }
+  t.hidden = false;
+  toastTimer = setTimeout(() => { t.hidden = true; }, action ? Math.max(ms, CFG.UNDO_MS) : ms);
+}
+const toastErr = (err) => toast(err?.message || String(err), { kind: 'err', ms: 6000 });
+
+/** Tindakan yang bisa dibatalkan beberapa detik sebelum dikirim. */
+function deferred(msg, fn) {
+  let cancelled = false;
+  const timer = setTimeout(async () => {
+    if (cancelled) return;
+    try { await fn(); } catch (err) { toastErr(err); }
+  }, CFG.UNDO_MS);
+  toast(msg, { action: { label: 'Batalkan', fn: () => { cancelled = true; clearTimeout(timer); toast('Dibatalkan. Tidak ada yang dikirim.'); } }, ms: CFG.UNDO_MS });
+}
+
+const dlg = $('dialog');
+let dlgResolve = null;
+
+function openDialog({ title, body, actions = [], wide = false }) {
+  $('dialog-title').textContent = title;
+  $('dialog-msg').textContent = '';
+  $('dialog-msg').className = 'form-msg';
+  const bodyEl = $('dialog-body');
+  bodyEl.replaceChildren();
+  if (typeof body === 'function') body(bodyEl); else if (body) bodyEl.append(body);
+  const foot = $('dialog-foot');
+  foot.replaceChildren(...actions.map((a) => {
+    const b = btn(a.label, { cls: a.cls || '', ic: a.ic });
+    b.addEventListener('click', async () => {
+      if (!a.onClick) { closeDialog(a.value ?? false); return; }
+      b.disabled = true;
+      const msg = $('dialog-msg');
+      try {
+        const res = await a.onClick(bodyEl);
+        if (res !== false) closeDialog(res ?? true);
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.className = 'form-msg err';
+      } finally {
+        b.disabled = false;
+      }
+    });
+    return b;
+  }));
+  dlg.classList.toggle('wide', wide);
+  if (!dlg.open) dlg.showModal();
+  const first = bodyEl.querySelector('input:not([type=hidden]):not([readonly]), textarea, select');
+  if (first && !isMobile()) setTimeout(() => first.focus(), 30);
+  return new Promise((resolve) => { dlgResolve = resolve; });
+}
+
+function closeDialog(value = false) {
+  if (dlg.open) dlg.close();
+  const r = dlgResolve;
+  dlgResolve = null;
+  if (r) r(value);
+}
+dlg.addEventListener('close', () => { if (dlgResolve) { const r = dlgResolve; dlgResolve = null; r(false); } });
+dlg.addEventListener('click', (e) => { if (e.target === dlg) closeDialog(false); });
+document.querySelector('[data-dialog-close]').addEventListener('click', () => closeDialog(false));
+$('dialog-form').addEventListener('submit', (e) => e.preventDefault());
+
+function confirmDialog({ title, text, confirmLabel = 'Ya, lanjutkan', danger = false }) {
+  return openDialog({
+    title,
+    body: h('p', { text }),
+    actions: [
+      { label: 'Batal', cls: 'btn-ghost', value: false },
+      { label: confirmLabel, cls: danger ? 'btn-danger' : 'btn-primary', onClick: async () => true },
+    ],
+  });
+}
+
+/* ---------------- Tema ---------------- */
+
+function applyTheme(pref) {
+  localStorage.setItem('rkm_theme', pref);
+  const dark = pref === 'dark' || (pref === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  if ((localStorage.getItem('rkm_theme') || 'system') === 'system') applyTheme('system');
+});
+
+/* ---------------- Masuk & keluar ---------------- */
+
+let pollTimer = null;
+
+function showLogin(message = '') {
+  $('view-app').hidden = true;
+  $('view-login').hidden = false;
+  stopPolling();
+  const m = $('login-msg');
+  m.textContent = message;
+  m.className = message ? 'form-msg err' : 'form-msg';
+  setTimeout(() => $('login-password').focus(), 50);
+}
+
+function showApp() {
+  $('view-login').hidden = true;
+  $('view-app').hidden = false;
+  startPolling();
+}
+
+$('btn-pw-eye').addEventListener('click', (e) => {
+  const inp = $('login-password');
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  e.currentTarget.setAttribute('aria-pressed', String(show));
+  e.currentTarget.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+  e.currentTarget.querySelector('use').setAttribute('href', show ? '#i-eye-off' : '#i-eye');
+});
+
+$('form-login').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const b = $('btn-login');
+  const m = $('login-msg');
+  const pw = $('login-password').value;
+  if (!pw) { m.textContent = 'Password belum diisi.'; m.className = 'form-msg err'; return; }
+  b.disabled = true;
+  b.replaceChildren(h('span', { class: 'spinner' }), 'Memeriksa…');
+  m.textContent = '';
+  try {
+    await api('/api/auth/login', { method: 'POST', json: { password: pw } });
+    $('login-password').value = '';
+    showApp();
+    route();
+    await refresh({ silent: true });
+  } catch (err) {
+    m.textContent = err.message.includes('kode 401') ? 'Password salah. Coba lagi.' : err.message;
+    m.className = 'form-msg err';
+  } finally {
+    b.disabled = false;
+    b.textContent = 'Masuk';
+  }
+});
+
+async function logout() {
+  if (Object.values(DRAFTS).some((d) => d.dirty)) {
+    const ok = await confirmDialog({ title: 'Keluar sekarang?', text: 'Ada perubahan campaign yang belum disimpan. Perubahan itu akan hilang.', confirmLabel: 'Keluar', danger: true });
+    if (!ok) return;
+  }
+  await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  Object.keys(DRAFTS).forEach(resetDraft);
+  S.data = emptyData();
+  S.loaded = false;
+  showLogin();
+}
+
+/* ---------------- Sinkronisasi ---------------- */
+
+async function refresh({ silent = false } = {}) {
+  if (S.syncing) return;
+  S.syncing = true;
+  renderSync();
+  try {
+    const data = await api('/api/state');
+    S.data = normalize(data);
+    S.loaded = true;
+    S.lastSync = Date.now();
+    S.syncError = '';
+    syncCleanDrafts();
+    if (!silent) toast('Data terbaru sudah dimuat.');
+  } catch (err) {
+    S.syncError = err.message;
+    if (!silent) toastErr(err);
+  } finally {
+    S.syncing = false;
+    renderSafe();
+  }
+}
+
+function startPolling() {
+  stopPolling();
+  pollTimer = setInterval(() => {
+    if (document.visibilityState === 'visible' && !dlg.open) refresh({ silent: true });
+  }, CFG.POLL_MS);
+}
+function stopPolling() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !$('view-app').hidden && Date.now() - S.lastSync > 30_000) refresh({ silent: true });
+});
+setInterval(() => { if (!$('view-app').hidden) renderSync(); }, 30_000);
+
+/* ---------------- Draf campaign ---------------- */
+
+function getDraft(id) {
+  if (!DRAFTS[id]) {
+    const s = savedCampaign(id);
+    DRAFTS[id] = {
+      caption: s.caption || '',
+      mediaId: s.mediaId || null,
+      channels: Array.isArray(s.channels) && s.channels.length ? [...s.channels] : [...CFG.CHANNELS],
+      file: null, previewUrl: null, dims: null, dirty: false,
+    };
+  }
+  return DRAFTS[id];
+}
+function resetDraft(id) {
+  if (DRAFTS[id]?.previewUrl) URL.revokeObjectURL(DRAFTS[id].previewUrl);
+  delete DRAFTS[id];
+}
+function syncCleanDrafts() { Object.keys(DRAFTS).forEach((id) => { if (!DRAFTS[id].dirty) resetDraft(id); }); }
+function markDirty(id) {
+  const d = getDraft(id);
+  const s = savedCampaign(id);
+  d.dirty = d.caption !== (s.caption || '') || (d.mediaId || null) !== (s.mediaId || null) || !!d.file ||
+    [...d.channels].sort().join() !== [...(s.channels || CFG.CHANNELS)].sort().join();
+  updateSavebar(id);
+}
+
+window.addEventListener('beforeunload', (e) => {
+  if (Object.values(DRAFTS).some((d) => d.dirty)) { e.preventDefault(); e.returnValue = ''; }
+});
+
+/* ---------------- Tindakan campaign ---------------- */
+
+async function setStatus(id, next, { undo = true } = {}) {
+  const a = agentById(id);
+  const name = id === 'all' ? `ke-${nAgents()} Muse` : a?.nama || id;
+  const prev = id === 'all' ? null : statusOf(a?.campaign);
+  if (id === 'all') {
+    const ok = await confirmDialog({
+      title: `${STATUS[next].label === 'Jalan' ? 'Jalankan' : STATUS[next].label === 'Dijeda' ? 'Jeda' : 'Hentikan'} campaign ${name}?`,
+      text: `Status campaign semua Muse akan menjadi "${STATUS[next].label}". ${CFG.CHECKIN_NOTE}`,
+      confirmLabel: next === 'running' ? 'Ya, jalankan semua' : next === 'paused' ? 'Ya, jeda semua' : 'Ya, hentikan semua',
+      danger: next !== 'running',
+    });
+    if (!ok) return false;
+  } else if (next === 'stopped') {
+    const ok = await confirmDialog({ title: `Hentikan campaign ${name}?`, text: 'Muse berhenti mengirim pesan keluar sampai Anda menjalankannya lagi. Pakai "Jeda" bila hanya ingin menahan sementara.', confirmLabel: 'Ya, hentikan', danger: true });
+    if (!ok) return false;
+  }
+  try {
+    await api(`/api/campaigns/${encodeURIComponent(id)}`, { method: 'PATCH', json: { status: next } });
+    await refresh({ silent: true });
+    const verb = next === 'running' ? 'dijalankan' : next === 'paused' ? 'dijeda' : 'dihentikan';
+    if (undo && prev && prev !== 'unknown' && prev !== next) {
+      toast(`Campaign ${name} ${verb}.`, { action: { label: 'Urungkan', fn: () => setStatus(id, prev, { undo: false }) } });
+    } else {
+      toast(`Campaign ${name} ${verb}.`);
+    }
+    return true;
+  } catch (err) {
+    toastErr(err);
+    return false;
+  }
+}
+
+async function saveCampaign(id) {
+  const d = getDraft(id);
+  if (d.caption.length > CFG.CAPTION_MAX) { toast(`Caption terlalu panjang (maksimal ${CFG.CAPTION_MAX.toLocaleString('id-ID')} karakter).`, { kind: 'err' }); return; }
+  if (id === 'all') {
+    const ok = await confirmDialog({ title: `Simpan ke ${nAgents()} Muse?`, text: 'Caption, gambar/video, dan channel ini akan menimpa campaign semua Muse.', confirmLabel: 'Ya, simpan ke semua' });
+    if (!ok) return;
+  }
+  const bar = document.querySelector('.savebar');
+  bar?.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+  const label = bar?.querySelector('.label');
+  try {
+    let mediaId = d.mediaId;
+    if (d.file) {
+      if (label) label.textContent = 'Mengunggah file…';
+      const prog = document.querySelector('[data-upload-progress]');
+      if (prog) prog.hidden = false;
+      const med = await uploadSingleFile(d.file, { agentId: id, width: d.dims?.width, height: d.dims?.height }, (p) => {
+        const fill = document.querySelector('[data-upload-progress] span');
+        if (fill) fill.style.width = `${Math.round(p * 100)}%`;
+      });
+      mediaId = med.id;
+    }
+    if (label) label.textContent = 'Menyimpan…';
+    await api(`/api/campaigns/${encodeURIComponent(id)}`, { method: 'PATCH', json: { caption: d.caption, mediaId, channels: d.channels } });
+    resetDraft(id);
+    await refresh({ silent: true });
+    toast(id === 'all' ? `Campaign ${nAgents()} Muse tersimpan.` : `Campaign ${agentById(id)?.nama || id} tersimpan.`);
+  } catch (err) {
+    toastErr(err);
+    bar?.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+    if (label) label.textContent = 'Ada perubahan yang belum disimpan';
+  }
+}
+
+async function attachMedia(target, mediaId) {
+  await api(`/api/campaigns/${encodeURIComponent(target)}`, { method: 'PATCH', json: { mediaId } });
+  resetDraft(target);
+  await refresh({ silent: true });
+}
+
+/* ---------------- Unggah media (3 jalur, sama seperti versi lama) ---------------- */
+
+function probeDims(file) {
+  return new Promise((resolve) => {
+    const done = (v) => { clearTimeout(timer); resolve(v); };
+    const timer = setTimeout(() => done({ width: null, height: null }), 1500);
+    const url = URL.createObjectURL(file);
+    const fin = (w, hgt) => { URL.revokeObjectURL(url); done({ width: w || null, height: hgt || null }); };
+    if ((file.type || '').startsWith('image/')) {
+      const img = new Image();
+      img.onload = () => fin(img.naturalWidth, img.naturalHeight);
+      img.onerror = () => fin();
+      img.src = url;
+    } else if ((file.type || '').startsWith('video/')) {
+      const v = document.createElement('video');
+      v.preload = 'metadata';
+      v.onloadedmetadata = () => fin(v.videoWidth, v.videoHeight);
+      v.onerror = () => fin();
+      v.src = url;
+    } else fin();
+  });
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => { const s = String(r.result || ''); resolve(s.includes(',') ? s.split(',')[1] : s); };
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+async function uploadSingleFile(file, meta = {}, onProgress) {
+  const mime = file.type || 'application/octet-stream';
+  const init = await api('/api/media/init', { method: 'POST', json: { fileName: file.name, mimeType: mime, size: file.size } });
+  let driveFileId = null, driveViewUrl = null, driveDownloadUrl = null, driveError = null, alreadyStagedOnVm = false;
+
+  // Jalur 1: browser → Google Drive langsung (resumable)
+  if (init.strategy === 'gdrive_resumable' && init.uploadUrl) {
+    try {
+      const up = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', init.uploadUrl, true);
+        xhr.setRequestHeader('Content-Type', mime);
+        xhr.upload.onprogress = (ev) => { if (ev.lengthComputable && onProgress) onProgress(ev.loaded / ev.total); };
+        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve(JSON.parse(xhr.responseText || '{}')) : reject(new Error(`Google Drive menolak (kode ${xhr.status})`)));
+        xhr.onerror = () => reject(new Error('Koneksi langsung ke Google Drive gagal'));
+        xhr.send(file);
+      });
+      driveFileId = up.id;
+      driveViewUrl = up.webViewLink || `https://drive.google.com/file/d/${up.id}/view`;
+      driveDownloadUrl = `https://drive.google.com/uc?export=download&id=${up.id}`;
+    } catch (err) { driveError = err.message; }
+  }
+
+  // Jalur 2: browser → Google Apps Script
+  if (init.strategy === 'apps_script_direct' && init.appsScriptUrl) {
+    try {
+      onProgress?.(0.2);
+      const b64 = await fileToBase64(file);
+      onProgress?.(0.5);
+      const res = await fetch(init.appsScriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'upload', secret: init.bridgeSecret, folderId: init.folderId, fileName: file.name, mimeType: mime, base64Data: b64 }),
+      });
+      const out = await res.json();
+      if (!out?.ok) throw new Error(out?.error || 'Apps Script menolak unggahan');
+      driveFileId = out.id; driveViewUrl = out.webViewLink; driveDownloadUrl = out.downloadLink;
+      onProgress?.(0.92);
+    } catch (err) { driveError = err.message; }
+  }
+
+  // Jalur 3 (cadangan): potongan 3 MB ke server vps-dimsum
+  if (!driveFileId) {
+    const CHUNK = 3 * 1024 * 1024;
+    const total = Math.max(1, Math.ceil(file.size / CHUNK));
+    for (let i = 0; i < total; i++) {
+      const ab = await file.slice(i * CHUNK, Math.min(file.size, (i + 1) * CHUNK)).arrayBuffer();
+      const q = new URLSearchParams({ storedName: init.storedName, chunk: String(i) });
+      const r = await fetch(`/api/media/stage?${q}`, { method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream' }, body: ab });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.error || `Gagal mengunggah bagian ${i + 1} dari ${total}`);
+      }
+      onProgress?.(((i + 1) / total) * 0.9);
+    }
+    alreadyStagedOnVm = true;
+  }
+
+  const fin = await api('/api/media/finalize', {
+    method: 'POST',
+    json: {
+      mediaId: init.mediaId, storedName: init.storedName, localPath: init.localPath,
+      fileName: file.name, mimeType: mime, size: file.size,
+      width: meta.width || null, height: meta.height || null,
+      driveFileId, driveViewUrl, driveDownloadUrl, driveError, alreadyStagedOnVm,
+      agentId: meta.agentId || 'all',
+    },
+  });
+  onProgress?.(1);
+  return fin.media;
+}
+
+function mediaPreview(m, { pendingUrl, pendingType } = {}) {
+  const type = pendingType || m?.mimeType || '';
+  const src = pendingUrl || null;
+  if (type.startsWith('image/')) {
+    const img = h('img', { alt: m?.fileName || 'Pratinjau gambar', loading: 'lazy' });
+    img.src = src || m.previewUrl || `/api/media/raw?id=${encodeURIComponent(m.id)}`;
+    if (!src && m?.previewUrl) img.onerror = () => { img.onerror = null; img.src = `/api/media/raw?id=${encodeURIComponent(m.id)}`; };
+    return img;
+  }
+  if (type.startsWith('video/')) {
+    const v = h('video', { preload: 'metadata', muted: true, playsinline: true });
+    v.src = src || `/api/media/raw?id=${encodeURIComponent(m.id)}`;
+    v.controls = true;
+    return v;
+  }
+  return icon(m || src ? 'file' : 'library');
+}
+
+/* ---------------- Navigasi ---------------- */
+
+const NAV = [
+  { id: 'beranda', label: 'Beranda', short: 'Beranda', ic: 'home' },
+  { id: 'campaign', label: 'Campaign', short: 'Campaign', ic: 'campaign' },
+  { id: 'masuk', label: 'Kotak Masuk', short: 'Masuk', ic: 'inbox' },
+  { id: 'pustaka', label: 'Media & Laporan', short: 'Pustaka', ic: 'library' },
+  { id: 'pengaturan', label: 'Pengaturan', short: 'Atur', ic: 'settings' },
+];
+
+function go(path) {
+  const target = `#/${path}`;
+  if (location.hash === target) route(); else location.hash = target;
+}
+
+function route() {
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  const view = NAV.some((n) => n.id === parts[0]) ? parts[0] : 'beranda';
+  const changed = view !== UI.view || (parts[1] || '') !== UI.sub;
+  UI.view = view;
+  UI.sub = decodeURIComponent(parts[1] || '');
+  render();
+  if (changed) {
+    window.scrollTo(0, 0);
+    $('main').focus({ preventScroll: true });
+    // Geser sub-menu horizontal (HP) supaya item aktif terlihat, tanpa menggulir halaman.
+    $('main').querySelectorAll('.settings-nav [aria-current=page], .tabs [aria-selected=true]').forEach((el) => {
+      const bar = el.parentElement;
+      bar.scrollLeft = el.offsetLeft - (bar.clientWidth - el.offsetWidth) / 2;
+    });
+  }
+}
+window.addEventListener('hashchange', route);
+
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-action]');
+  if (!a) return;
+  if (a.dataset.action === 'refresh') refresh();
+  if (a.dataset.action === 'logout') logout();
+});
+
+function renderNav() {
+  const q = S.data.control.questions.length;
+  const item = (n, cls, short) => h('a', {
+    class: cls, href: `#/${n.id}`,
+    'aria-current': UI.view === n.id ? 'page' : null,
+    'aria-label': n.id === 'masuk' && q ? `${n.label}, ${q} menunggu` : null,
+  }, icon(n.ic), h('span', { text: short ? n.short : n.label }), n.id === 'masuk' && q ? h('span', { class: 'count', text: String(q) }) : null);
+  $('nav-side').replaceChildren(...NAV.map((n) => item(n, 'nav-item', false)));
+  $('nav-bottom').replaceChildren(...NAV.map((n) => item(n, 'tab-item', true)));
+  $('topbar-title').textContent = NAV.find((n) => n.id === UI.view)?.label || 'Ruang Kendali';
+  document.title = `${q ? `(${q}) ` : ''}${NAV.find((n) => n.id === UI.view)?.label || ''} · Ruang Kendali Muse`;
+}
+
+function syncLabel() {
+  if (S.syncing) return 'Menyinkronkan…';
+  if (S.syncError) return 'Gagal sinkron';
+  if (!S.lastSync) return 'Belum sinkron';
+  return `Sinkron ${rel(new Date(S.lastSync).toISOString())}`;
+}
+
+function renderSync() {
+  const box = $('sync-side');
+  if (!box) return;
+  const cls = S.syncError ? 'bad' : S.syncing ? 'warn' : '';
+  const b = h('button', { class: `icon-btn${S.syncing ? ' spinning' : ''}`, type: 'button', 'data-action': 'refresh', 'aria-label': 'Sinkronkan sekarang', title: S.syncError || 'Sinkronkan sekarang' }, icon('refresh', 'ic-sm'));
+  box.replaceChildren(h('span', { class: `sync-dot ${cls}` }), h('span', { text: syncLabel() }), b);
+  document.querySelector('.topbar [data-action=refresh]')?.classList.toggle('spinning', S.syncing);
+}
+
+/* ---------------- Render ---------------- */
+
+function isTyping() {
+  const a = document.activeElement;
+  return a && $('main').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName);
+}
+
+function renderSafe() {
+  renderNav();
+  renderSync();
+  if (isTyping() || dlg.open) { S.pendingRender = true; return; }
+  render();
+}
+
+$('main').addEventListener('focusout', () => {
+  setTimeout(() => { if (S.pendingRender && !isTyping() && !dlg.open) render(); }, 250);
+});
+dlg.addEventListener('close', () => { if (S.pendingRender) setTimeout(render, 50); });
+
+function render() {
+  S.pendingRender = false;
+  renderNav();
+  renderSync();
+  const main = $('main');
+  const y = window.scrollY;
+  let view;
+  if (!S.loaded) view = viewLoading();
+  else {
+    view = ({ beranda: viewHome, campaign: viewCampaign, masuk: viewInbox, pustaka: viewLibrary, pengaturan: viewSettings }[UI.view] || viewHome)();
+  }
+  main.replaceChildren(view);
+  window.scrollTo(0, y);
+}
+
+function viewLoading() {
+  if (S.syncError) {
+    return h('div', null, pageHead('Belum bisa memuat data'),
+      h('div', { class: 'panel' }, emptyState('alert', 'Server tidak menjawab', S.syncError, btn('Coba lagi', { cls: 'btn-primary', ic: 'refresh', onClick: () => refresh() }))));
+  }
+  return h('div', { 'aria-busy': 'true' },
+    h('div', { class: 'skeleton', style: 'height:38px;width:240px;margin-bottom:28px' }),
+    h('div', { class: 'skeleton', style: 'height:150px;margin-bottom:24px' }),
+    h('div', { class: 'skeleton', style: 'height:320px' }));
+}
+
+function pageHead(title, sub, actions) {
+  return h('div', { class: 'page-head' },
+    h('div', null, h('h1', { text: title }), sub ? h('p', { class: 'sub', text: sub }) : null),
+    actions ? h('div', { class: 'page-actions' }, actions) : null);
+}
+
+function section(title, aside, ...content) {
+  return h('section', { class: 'section' },
+    h('div', { class: 'section-head' }, h('h2', { text: title }), aside ? h('span', { class: 'aside' }, aside) : null),
+    ...content);
+}
+
+function tabs(items, current, base) {
+  return h('div', { class: 'tabs', role: 'tablist' }, items.map((t) =>
+    h('a', { class: 'tab', role: 'tab', href: `#/${base}/${t.id}`, 'aria-selected': String(current === t.id) },
+      t.label, t.n !== undefined ? h('span', { class: `n${t.hot && t.n ? ' hot' : ''}`, text: String(t.n) }) : null)));
+}
+
+/* =========================================================
+   BERANDA
+   ========================================================= */
+
+function buildTodos() {
+  const d = S.data;
+  const out = [];
+  const qs = d.control.questions;
+  if (qs.length) {
+    const who = [...new Set(qs.map((q) => detectAgent(q.name, q.preview)?.nama || 'Tim Muse'))];
+    out.push({ tone: 'ask', ic: 'hand', title: `${qs.length} permintaan menunggu keputusan Anda`, sub: `Dari ${who.join(', ')}`, href: '#/masuk/setuju' });
+  }
+  const unknown = agents().filter((a) => statusOf(a.campaign) === 'unknown');
+  if (unknown.length) out.push({ tone: 'warn', ic: 'alert', title: `Status campaign ${unknown.length} Muse belum diketahui`, sub: `${unknown.map((a) => a.nama).join(', ')}. Buka Campaign lalu pilih statusnya.`, href: `#/campaign/${unknown[0].id}` });
+  const wa = d.control.waOutbox;
+  if (wa.failed > 0) out.push({ tone: 'bad', ic: 'alert', title: `${wa.failed} pesan WhatsApp gagal terkirim`, sub: 'Periksa jalur WA di server. Pesan lain tetap jalan.', href: '#/masuk/balasan' });
+  const drv = d.drive;
+  if (drv && drv.lastError) out.push({ tone: 'bad', ic: 'cloud', title: 'Koneksi Google Drive bermasalah', sub: drv.lastError, href: '#/pengaturan/drive' });
+  else if (drv && !drv.configured) out.push({ tone: 'warn', ic: 'cloud', title: 'Google Drive belum terhubung', sub: `${drv.pendingSyncCount || 0} file tersimpan di server dan menunggu disalin ke Drive.`, href: '#/pengaturan/drive' });
+  else if (drv?.pendingSyncCount > 0) out.push({ tone: 'warn', ic: 'cloud', title: `${drv.pendingSyncCount} file belum tersalin ke Drive`, sub: 'Buka pustaka media lalu tekan Sinkronkan.', href: '#/pustaka/media' });
+  const g = gw();
+  if (d.gateway && !g.reachable) out.push({ tone: 'bad', ic: 'link', title: 'Penghubung Muse (gateway) tidak menjawab', sub: 'Chat langsung dan tugas latar belakang tidak bisa dipakai sampai tersambung lagi.', href: '#/pengaturan/akun' });
+  const needLogin = (g.accounts || []).filter((a) => a.enabled !== false && (!a.has_cookies || a.status === 'invalid'));
+  if (needLogin.length) out.push({ tone: 'warn', ic: 'key', title: `${needLogin.length} akun Muse perlu login ulang`, sub: needLogin.map((a) => a.label || a.id).join(', '), href: '#/pengaturan/akun' });
+  const failed = (g.tasks || []).filter((t) => t.status === 'failed');
+  if (failed.length) out.push({ tone: 'bad', ic: 'alert', title: `${failed.length} tugas latar belakang gagal`, sub: 'Lihat detail dan kirim ulang bila perlu.', href: '#/masuk/balasan' });
+  if (g.status?.lanes?.emergency_low_ram) out.push({ tone: 'bad', ic: 'alert', title: 'Memori server hampir penuh', sub: 'Tugas baru otomatis mengantre supaya server tidak macet.', href: '#/pengaturan/akun' });
+  return out;
+}
+
+function viewHome() {
+  const d = S.data;
+  const today = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
+  const todos = buildTodos();
+
+  const todoPanel = todos.length
+    ? h('div', { class: 'panel todo-list' }, todos.map((t) =>
+      h('a', { class: 'todo', href: t.href },
+        h('span', { class: `todo-ic ${t.tone === 'bad' ? 'bad' : t.tone === 'ask' ? 'ask' : ''}` }, icon(t.ic)),
+        h('span', { class: 'todo-text' }, h('span', { class: 'todo-title', text: t.title }), h('span', { class: 'todo-sub', style: 'display:block', text: t.sub })),
+        icon('next', 'chev'))))
+    : h('div', { class: 'panel calm' }, h('span', { class: 'todo-ic' }, icon('check')),
+      h('div', null, h('div', { class: 'todo-title', text: 'Semua beres.' }), h('div', { class: 'todo-sub', text: 'Tidak ada yang menunggu keputusan Anda. Muse akan menaruh permintaan di Kotak Masuk bila perlu.' })));
+
+  const run = agents().filter((a) => statusOf(a.campaign) === 'running').length;
+  const done = d.reports.filter((r) => reportCategory(r.name) === 'done').length;
+  const planned = d.reports.length - done;
+  const wa = d.control.waOutbox;
+  const disk = d.vm?.disk?.availBytes ? fmtSize(d.vm.disk.availBytes) : '—';
+  const fact = (label, val, small) => h('div', { class: 'fact' }, h('dt', { text: label }), h('dd', null, String(val), small ? h('small', { text: small }) : null));
+  const facts = h('dl', { class: 'facts' },
+    fact('Campaign jalan', run, `dari ${agents().length}`),
+    fact('Laporan selesai', done, planned ? `· ${planned} rencana` : ''),
+    fact('WhatsApp terkirim', wa.sent || 0, wa.queued ? `· ${wa.queued} antre` : ''),
+    fact('Media', d.media.length, 'file'),
+    fact('Sisa ruang server', disk));
+
+  const rows = agents().map((a) => {
+    const c = a.campaign || {};
+    const st = statusOf(c);
+    const rc = reportCounts(a);
+    const toggle = st === 'running'
+      ? btn('Jeda', { cls: 'btn-sm', ic: 'pause', onClick: (e) => { e.currentTarget.disabled = true; setStatus(a.id, 'paused'); } })
+      : btn('Jalankan', { cls: 'btn-sm', ic: 'play', onClick: (e) => { e.currentTarget.disabled = true; setStatus(a.id, 'running'); } });
+    return h('div', { class: 'muse-row' },
+      h('div', { class: 'ava', text: initials(a.nama) }),
+      h('div', null,
+        h('div', { class: 'muse-name', text: a.nama }),
+        h('div', { class: 'muse-meta' }, `${rc.done} laporan`, a.lastSeenAt ? ` · check-in ${rel(a.lastSeenAt)}` : '')),
+      statusPill(st),
+      h('div', { class: `muse-caption${c.caption ? '' : ' is-empty'}`, text: c.caption || 'Belum ada caption campaign' }),
+      h('div', { class: 'muse-actions' }, toggle, h('a', { class: 'btn btn-sm btn-ghost', href: `#/campaign/${encodeURIComponent(a.id)}` }, 'Atur', icon('next', 'ic-sm'))));
+  });
+
+  return h('div', null,
+    pageHead(greeting(), `${today} · ${syncLabel()}`),
+    section('Perlu tindakan', todos.length ? `${todos.length} hal` : null, todoPanel),
+    section('Ringkasan', null, facts),
+    section('Muse', `${agents().length} pekerja`,
+      rows.length ? h('div', { class: 'panel muse-list' }, rows) : h('div', { class: 'panel' }, emptyState('users', 'Belum ada Muse terdaftar', 'Server belum mengirim daftar Muse.'))),
+  );
+}
+
+/* =========================================================
+   CAMPAIGN
+   ========================================================= */
+
+function viewCampaign() {
+  const mobile = isMobile();
+  let sel = UI.sub;
+  if (sel && sel !== 'all' && !agentById(sel)) sel = '';
+  if (!sel && !mobile) sel = agents()[0]?.id || '';
+
+  const list = h('nav', { class: 'panel pick-list', 'aria-label': 'Pilih Muse' },
+    agents().map((a) => {
+      const st = statusOf(a.campaign);
+      return h('a', { class: 'pick', href: `#/campaign/${encodeURIComponent(a.id)}`, 'aria-current': sel === a.id ? 'true' : null },
+        h('span', { class: 'ava', text: initials(a.nama) }),
+        h('span', { class: 'pick-text' }, h('span', { class: 'pick-name', style: 'display:block', text: a.nama }),
+          h('span', { class: 'pick-sub' }, STATUS[st].label, DRAFTS[a.id]?.dirty ? ' · ada draf' : '')),
+        h('span', { class: `dot ${STATUS[st].cls}` }),
+        mobile ? icon('next', 'chev') : null);
+    }),
+    h('div', { class: 'pick-sep' }),
+    h('a', { class: 'pick', href: '#/campaign/all', 'aria-current': sel === 'all' ? 'true' : null },
+      h('span', { class: 'ava all', text: String(nAgents()) }),
+      h('span', { class: 'pick-text' }, h('span', { class: 'pick-name', style: 'display:block', text: 'Semua Muse sekaligus' }), h('span', { class: 'pick-sub', text: 'Ubah serentak' })),
+      mobile ? icon('next', 'chev') : null));
+
+  if (mobile && !sel) {
+    return h('div', null, pageHead('Campaign', 'Pilih Muse untuk mengatur status, caption, gambar, dan channel.'), list);
+  }
+  const editor = sel ? viewEditor(sel) : h('div', { class: 'panel' }, emptyState('users', 'Belum ada Muse', 'Daftar Muse kosong.'));
+  if (mobile) {
+    return h('div', null, h('a', { class: 'back-link', href: '#/campaign' }, icon('back', 'ic-sm'), 'Semua Muse'), editor);
+  }
+  return h('div', null, pageHead('Campaign', 'Atur status, caption, gambar, dan channel tiap Muse.'), h('div', { class: 'split' }, list, editor));
+}
+
+function viewEditor(id) {
+  const a = agentById(id);
+  const s = savedCampaign(id);
+  const d = getDraft(id);
+  const st = id === 'all' ? s.status : statusOf(s);
+  const isAll = id === 'all';
+
+  // Status
+  const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Status campaign' },
+    ['running', 'paused', 'stopped'].map((v) => {
+      const b = h('button', { type: 'button', role: 'radio', 'data-v': v, 'aria-checked': String(st === v) }, icon(STATUS[v].icon, 'ic-sm'), STATUS[v].label);
+      b.addEventListener('click', async () => {
+        if (st === v && !isAll) return;
+        seg.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+        const ok = await setStatus(id, v);
+        if (!ok) seg.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+      });
+      return b;
+    }));
+
+  // Caption
+  const counter = h('div', { class: 'counter' });
+  const setCount = () => {
+    counter.textContent = `${d.caption.length.toLocaleString('id-ID')} / ${CFG.CAPTION_MAX.toLocaleString('id-ID')}`;
+    counter.classList.toggle('over', d.caption.length > CFG.CAPTION_MAX);
+  };
+  setCount();
+  const ta = h('textarea', {
+    class: 'textarea', id: 'cap', rows: 6, value: d.caption,
+    placeholder: isAll && s.captionMixed ? 'Caption tiap Muse saat ini berbeda. Tulis di sini untuk menyamakan semuanya.' : 'Tulis caption untuk campaign ini…',
+  });
+  ta.addEventListener('input', () => { d.caption = ta.value; setCount(); markDirty(id); });
+
+  // Media
+  const med = d.file ? null : mediaById(d.mediaId);
+  const hasMedia = !!(d.file || med);
+  const fileInput = h('input', { type: 'file', accept: 'image/*,video/*', hidden: true });
+  fileInput.addEventListener('change', async () => {
+    const f = fileInput.files?.[0];
+    if (!f) return;
+    if (d.previewUrl) URL.revokeObjectURL(d.previewUrl);
+    d.file = f;
+    d.previewUrl = URL.createObjectURL(f);
+    d.dims = await probeDims(f);
+    markDirty(id);
+    render();
+  });
+  const thumb = h('div', { class: 'thumb' }, hasMedia ? mediaPreview(med, d.file ? { pendingUrl: d.previewUrl, pendingType: d.file.type } : {}) : icon('library'));
+  const info = d.file
+    ? h('div', { class: 'info' }, h('div', { class: 'fname', text: d.file.name }), h('div', { class: 'small muted' }, `${fmtSize(d.file.size)} · akan diunggah saat disimpan`))
+    : med
+      ? h('div', { class: 'info' }, h('div', { class: 'fname', text: med.fileName || 'Media campaign' }),
+        h('div', { class: 'small muted' }, [med.width && med.height ? `${med.width}×${med.height}` : '', fmtSize(med.size), med.driveStatus === 'synced' ? 'di Google Drive' : 'di server'].filter(Boolean).join(' · ')))
+      : h('div', { class: 'info' }, h('div', { class: 'fname', text: isAll && s.mediaMixed ? 'Gambar tiap Muse berbeda' : 'Belum ada gambar atau video' }), h('div', { class: 'small muted', text: 'Tanpa media, Muse memakai materi bawaannya.' }));
+
+  const mediaBtns = h('div', { class: 'btn-row' },
+    btn('Pilih dari pustaka', { cls: 'btn-sm', ic: 'library', onClick: () => pickFromLibrary(id) }),
+    btn('Unggah file', { cls: 'btn-sm', ic: 'upload', onClick: () => fileInput.click() }),
+    hasMedia ? btn('Lepas', { cls: 'btn-sm btn-ghost', ic: 'x', onClick: () => {
+      if (d.previewUrl) URL.revokeObjectURL(d.previewUrl);
+      d.file = null; d.previewUrl = null; d.mediaId = null;
+      markDirty(id); render();
+    } }) : null,
+    fileInput);
+
+  // Channel
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Channel' }, CFG.CHANNELS.map((ch) => {
+    const b = h('button', { type: 'button', class: 'chip-toggle', 'aria-pressed': String(d.channels.includes(ch)) }, icon('check'), ch);
+    b.addEventListener('click', () => {
+      const on = d.channels.includes(ch);
+      if (on && d.channels.length === 1) { toast('Minimal satu channel harus aktif.'); return; }
+      d.channels = on ? d.channels.filter((x) => x !== ch) : [...d.channels, ch];
+      b.setAttribute('aria-pressed', String(!on));
+      markDirty(id);
+    });
+    return b;
+  }));
+
+  const head = h('div', { class: 'editor-head' },
+    h('div', { class: `ava lg${isAll ? ' all' : ''}`, text: isAll ? String(nAgents()) : initials(a?.nama) }),
+    h('div', { style: 'flex:1;min-width:0' },
+      h('h2', { text: a?.nama || id }),
+      h('div', { class: 'meta' }, isAll ? `Perubahan berlaku untuk ${nAgents()} Muse` : `#${a?.code || ''}${a?.peran ? ` · ${a.peran}` : ''}`, s.updatedAt ? ` · diubah ${rel(s.updatedAt)}` : '')),
+    st === 'mixed' ? pill('Status campuran') : statusPill(st));
+
+  const savebar = h('div', { class: 'savebar', id: 'savebar', hidden: !d.dirty },
+    h('span', { class: 'label', text: isMobile() ? 'Belum disimpan' : 'Ada perubahan yang belum disimpan' }),
+    btn('Batalkan', { cls: 'btn-ghost btn-sm', onClick: () => { resetDraft(id); render(); } }),
+    btn(isMobile() ? 'Simpan' : 'Simpan perubahan', { cls: 'btn-primary btn-sm', ic: 'check', onClick: () => saveCampaign(id) }));
+
+  return h('div', { class: 'panel panel-pad' },
+    head,
+    isAll ? h('div', { class: 'banner', style: 'margin-top:20px' }, icon('alert'), h('div', null, h('strong', { text: 'Mode serentak' }), `Semua yang Anda ubah di sini menimpa campaign ke-${nAgents()} Muse.`)) : null,
+    h('div', { class: 'editor-block', style: 'margin-top:8px' },
+      h('div', { class: 'block-label' }, h('h3', { text: 'Status' })),
+      seg,
+      h('p', { class: 'note' }, icon('clock'), CFG.CHECKIN_NOTE)),
+    h('div', { class: 'editor-block' },
+      h('div', { class: 'block-label' }, h('label', { for: 'cap' }, h('h3', { text: 'Caption' })), h('span', { class: 'hint', text: 'Dipakai Muse untuk pesan WhatsApp, email, dan Instagram' })),
+      ta, counter),
+    h('div', { class: 'editor-block' },
+      h('div', { class: 'block-label' }, h('h3', { text: 'Gambar atau video' })),
+      h('div', { class: 'media-current' }, thumb, h('div', { class: 'info', style: 'flex:1;min-width:200px' }, info, mediaBtns)),
+      h('div', { class: 'progress', 'data-upload-progress': '', hidden: true }, h('span'))),
+    h('div', { class: 'editor-block' },
+      h('div', { class: 'block-label' }, h('h3', { text: 'Channel' }), h('span', { class: 'hint', text: 'Ke mana campaign dikirim' })),
+      chips),
+    savebar);
+}
+
+function updateSavebar(id) {
+  const bar = $('savebar');
+  if (bar) bar.hidden = !getDraft(id).dirty;
+}
+
+function pickFromLibrary(target) {
+  const items = S.data.media;
+  return openDialog({
+    title: 'Pilih dari pustaka',
+    wide: true,
+    body: items.length
+      ? h('div', { class: 'pick-grid' }, items.map((m) => h('button', {
+        type: 'button', class: 'pick-media', onclick: () => {
+          const d = getDraft(target);
+          if (d.previewUrl) URL.revokeObjectURL(d.previewUrl);
+          d.file = null; d.previewUrl = null; d.mediaId = m.id;
+          markDirty(target);
+          closeDialog(true);
+          render();
+        },
+      }, h('div', { class: 'media-prev' }, mediaPreview(m)), h('span', { class: 'n', text: m.fileName || m.id }))))
+      : emptyState('library', 'Pustaka masih kosong', 'Unggah gambar atau video dulu.'),
+    actions: [{ label: 'Tutup', cls: 'btn-ghost', value: false }],
+  });
+}
+
+/* =========================================================
+   KOTAK MASUK
+   ========================================================= */
+
+function viewInbox() {
+  const c = S.data.control;
+  const tab = ['setuju', 'kirim', 'balasan'].includes(UI.sub) ? UI.sub : 'setuju';
+  const failedTasks = (gw().tasks || []).filter((t) => t.status === 'failed').length;
+  return h('div', null,
+    pageHead('Kotak Masuk', 'Keputusan yang diminta Muse, pesan ke Muse, dan balasannya.'),
+    tabs([
+      { id: 'setuju', label: 'Persetujuan', n: c.questions.length, hot: true },
+      { id: 'kirim', label: 'Kirim ke Muse' },
+      { id: 'balasan', label: 'Balasan & tugas', n: c.chatReplies.length + failedTasks },
+    ], tab, 'masuk'),
+    tab === 'setuju' ? viewApprovals() : tab === 'kirim' ? viewCompose() : viewReplies());
+}
+
+function viewApprovals() {
+  const c = S.data.control;
+  const list = c.questions.length
+    ? h('div', { class: 'panel' }, c.questions.map((q) => approvalItem(q)))
+    : h('div', { class: 'panel calm' }, h('span', { class: 'todo-ic' }, icon('check')),
+      h('div', null, h('div', { class: 'todo-title', text: 'Tidak ada yang menunggu.' }), h('div', { class: 'todo-sub', text: 'Saat Muse butuh keputusan (misalnya harga khusus atau balasan ke klien), permintaannya muncul di sini.' })));
+
+  const scanBtn = btn('Periksa tombol persetujuan di browser server', { cls: 'btn-sm', ic: 'refresh', onClick: (e) => scanBrowserCards(e.currentTarget) });
+  const cards = UI.browserCards;
+  const cardsPanel = cards === null ? null : cards.length === 0
+    ? h('p', { class: 'note' }, icon('check'), 'Tidak ada tombol persetujuan yang tertahan di browser server.')
+    : h('div', { class: 'panel', style: 'margin-top:12px' }, cards.map((cd) => h('div', { class: 'req' },
+      h('div', { class: 'req-head' }, pill('Di browser server', 'info'), h('span', { class: 'when', text: cd.url || 'muse.ai' })),
+      h('div', { class: 'req-body', text: cd.text || 'Meminta konfirmasi tindakan' }),
+      h('div', { class: 'req-actions' },
+        btn('Setujui', { cls: 'btn-run', ic: 'check', onClick: (e) => browserDecision(cd, 'approve', e.currentTarget) }),
+        btn('Tolak', { cls: 'btn-danger', ic: 'x', onClick: (e) => browserDecision(cd, 'deny', e.currentTarget) })))));
+
+  const answered = c.answeredQuestions;
+  return h('div', null,
+    list,
+    section('Tombol persetujuan di browser server', null,
+      h('p', { class: 'muted small', style: 'margin-bottom:12px', text: 'Kadang Muse berhenti di layar muse.ai dan menunggu tombol "Setujui" ditekan. Periksa di sini tanpa membuka laptop.' }),
+      scanBtn, cardsPanel),
+    answered.length ? section('Riwayat keputusan', `${answered.length} terjawab`,
+      h('button', { class: 'text-btn', type: 'button', onclick: () => { UI.showAnswered = !UI.showAnswered; render(); } }, UI.showAnswered ? 'Sembunyikan riwayat' : 'Tampilkan riwayat'),
+      UI.showAnswered ? h('div', { class: 'panel feed', style: 'margin-top:12px' }, answered.map((q) => h('div', { class: 'feed-item' },
+        h('div', { class: 'feed-top' }, h('span', { class: 'feed-title', text: detectAgent(q.name, q.preview)?.nama || 'Tim Muse' }), h('span', { class: 'feed-time', text: fmtDT(q.updatedAt) })),
+        q.preview ? h('div', { class: 'feed-body clamp', text: q.preview }) : h('div', { class: 'feed-body faint mono', text: q.name })))) : null) : null);
+}
+
+function approvalItem(q) {
+  const ag = detectAgent(q.name, q.preview);
+  const key = q.name;
+  const open = !!UI.answerOpen[key];
+
+  const send = async (decision, text, b) => {
+    const payload = {
+      questionFile: q.name, agentId: ag?.id || '',
+      // Backend: 'approved' → DISETUJUI; nilai lain ('hold', 'answered') → INSTRUKSI / KEPUTUSAN OWNER.
+      decision,
+      answerText: text, archiveQuestion: true,
+    };
+    const label = decision === 'approved' ? 'Persetujuan' : decision === 'hold' ? 'Instruksi tahan' : 'Jawaban';
+    b.disabled = true;
+    deferred(`${label} untuk ${ag?.nama || 'Muse'} akan dikirim…`, async () => {
+      try {
+        const out = await api('/api/control/answer', { method: 'POST', json: payload });
+        delete UI.answers[key];
+        delete UI.answerOpen[key];
+        await refresh({ silent: true });
+        toast(`${label} terkirim ke ${out.agent || ag?.nama || 'Muse'}.`);
+      } finally { b.disabled = false; }
+    });
+    setTimeout(() => { b.disabled = false; }, CFG.UNDO_MS + 200);
+  };
+
+  const ta = h('textarea', { class: 'textarea', rows: 3, value: UI.answers[key] || '', placeholder: 'Tulis keputusan atau jawaban Anda…', 'aria-label': 'Jawaban untuk Muse' });
+  ta.addEventListener('input', () => { UI.answers[key] = ta.value; });
+
+  return h('article', { class: 'req' },
+    h('div', { class: 'req-head' },
+      h('div', { class: 'ava', style: 'width:34px;height:34px;font-size:12.5px', text: initials(ag?.nama || 'TM') }),
+      h('div', { style: 'flex:1;min-width:0' }, h('div', { class: 'who', text: ag?.nama || 'Tim Muse' }), h('div', { class: 'when', text: `${rel(q.updatedAt) || fmtDT(q.updatedAt)}` })),
+      pill('Menunggu Anda', 'pause')),
+    h('div', { class: 'req-body', text: q.preview || '(Isi permintaan kosong)' }),
+    h('div', { class: 'req-file mono', text: `Berkas: ${q.name}` }),
+    h('div', { class: 'req-actions' },
+      btn('Setujui', { cls: 'btn-run', ic: 'check', onClick: (e) => send('approved', APPROVE_TEXT, e.currentTarget) }),
+      btn('Tahan dulu', { ic: 'pause', onClick: (e) => send('hold', HOLD_TEXT, e.currentTarget) }),
+      btn(open ? 'Tutup jawaban' : 'Tulis jawaban', { cls: 'btn-ghost', ic: 'chat', onClick: () => { UI.answerOpen[key] = !open; render(); } })),
+    open ? h('div', { class: 'reply-box' }, ta, h('div', { class: 'req-actions' },
+      btn('Kirim jawaban', { cls: 'btn-primary', ic: 'send', onClick: (e) => {
+        const v = ta.value.trim();
+        if (!v) { toast('Jawaban masih kosong.'); ta.focus(); return; }
+        send('answered', v, e.currentTarget);
+      } }))) : null);
+}
+
+async function scanBrowserCards(b) {
+  b.disabled = true;
+  try {
+    const out = await api('/api/control/browser-approvals');
+    UI.browserCards = out.cards || [];
+    render();
+  } catch (err) { toastErr(err); } finally { b.disabled = false; }
+}
+
+async function browserDecision(cd, decision, b) {
+  b.disabled = true;
+  try {
+    const r = await api('/api/control/browser-approvals', { method: 'POST', json: { tabId: cd.tabId, cardIndex: cd.cardIndex, decision } });
+    if (!r.ok) throw new Error(r.error || 'Tombol gagal ditekan');
+    toast(decision === 'approve' ? `Tombol "${r.clicked}" ditekan di browser server.` : `Ditolak ("${r.clicked}").`);
+    const out = await api('/api/control/browser-approvals');
+    UI.browserCards = out.cards || [];
+    render();
+  } catch (err) { toastErr(err); b.disabled = false; }
+}
+
+const MODES = [
+  { id: 'chat', ic: 'chat', title: 'Pesan', sub: 'Muse membalas lewat tab Balasan pada jadwal berikutnya.' },
+  { id: 'task', ic: 'file', title: 'Perintah tugas', sub: 'Dicatat sebagai tugas resmi dari dashboard dan langsung dikerjakan.' },
+  { id: 'live', ic: 'bolt', title: 'Chat langsung', sub: 'Balasan muncul di sini dalam hitungan detik.' },
+  { id: 'bg', ic: 'clock', title: 'Tugas latar belakang', sub: 'Untuk kerja lama: gambar, video, laporan panjang.' },
+];
+
+function viewCompose() {
+  const C = UI.compose;
+  const usesGw = C.mode === 'live' || C.mode === 'bg';
+  const g = gw();
+  const gwDown = usesGw && !g.reachable;
+
+  let options;
+  if (C.mode === 'live') options = chatBrands();
+  else if (C.mode === 'bg') options = [...chatBrands().map((b) => ({ val: b.val, label: `${b.label} — teks & strategi` })), { val: 'muse-image', label: 'Buat gambar baru (Muse Image)' }, { val: 'muse-video', label: 'Buat video baru (Muse Video)' }];
+  else options = [...agents().map((a) => ({ val: a.id, label: a.nama })), { val: 'all', label: `Semua ${nAgents()} Muse sekaligus` }];
+  if (!options.some((o) => o.val === C.target)) C.target = options[0]?.val || '';
+
+  const modeGroup = h('div', { class: 'modes', role: 'radiogroup', 'aria-label': 'Cara mengirim' }, MODES.map((m) =>
+    h('button', { type: 'button', class: 'mode', role: 'radio', 'aria-checked': String(C.mode === m.id), onclick: () => { C.mode = m.id; C.reply = null; render(); } },
+      icon(m.ic), h('span', null, h('span', { class: 'mode-title', style: 'display:block', text: m.title }), h('span', { class: 'mode-sub', style: 'display:block', text: m.sub })))));
+
+  const sel = h('select', { class: 'select', id: 'cmp-target' }, options.map((o) => h('option', { value: o.val, selected: o.val === C.target, text: o.label })));
+  sel.addEventListener('change', () => { C.target = sel.value; });
+
+  const ta = h('textarea', { class: 'textarea', id: 'cmp-text', rows: 5, value: C.text, placeholder: C.mode === 'bg' ? 'Jelaskan pekerjaan yang ingin dikerjakan…' : 'Tulis pesan atau instruksi untuk Muse…' });
+  ta.addEventListener('input', () => { C.text = ta.value; });
+
+  const idem = h('input', { class: 'input', id: 'cmp-idem', value: C.idem, placeholder: 'contoh: promo-senin' });
+  idem.addEventListener('input', () => { C.idem = idem.value; });
+
+  const submitLabel = { chat: 'Kirim pesan', task: 'Kirim perintah', live: 'Kirim & tunggu balasan', bg: 'Jalankan tugas' }[C.mode];
+  const submit = btn(C.sending ? 'Mengirim…' : submitLabel, { cls: 'btn-primary', ic: 'send', disabled: gwDown || C.sending, onClick: () => sendCompose() });
+
+  return h('div', { class: 'panel panel-pad' },
+    modeGroup,
+    gwDown ? h('div', { class: 'banner bad', style: 'margin-bottom:16px' }, icon('alert'), h('div', null, h('strong', { text: 'Penghubung Muse sedang tidak menjawab' }), 'Pakai "Pesan" atau "Perintah tugas" dulu. Keduanya tetap sampai lewat jalur file server.')) : null,
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'cmp-target', text: usesGw ? 'Brand tujuan' : 'Muse tujuan' }), sel),
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'cmp-text', text: 'Isi' }), ta),
+    C.mode === 'chat' || C.mode === 'task' || C.mode === 'live'
+      ? h('div', { class: 'chips', style: 'margin:-4px 0 18px' }, TEMPLATES.map((t) => h('button', { type: 'button', class: 'chip-toggle', onclick: () => { C.text = t.text; ta.value = t.text; ta.focus(); } }, t.label)))
+      : null,
+    C.mode === 'bg' ? h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'cmp-idem', text: 'Kode anti-dobel (opsional)' }), idem, h('span', { class: 'field-hint', text: 'Kalau tombol tertekan dua kali dengan kode yang sama, tugas hanya dibuat sekali.' })) : null,
+    h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap' },
+      h('span', { class: 'small faint', text: C.mode === 'bg' ? 'Hasilnya masuk ke Media & Laporan saat selesai.' : 'Pesan ditandai resmi dari dashboard.' }),
+      submit),
+    C.reply ? h('div', { class: 'reply-out' }, h('h3', { text: C.reply.head }), C.reply.text,
+      C.reply.thread ? h('p', { style: 'margin-top:12px' }, h('a', { href: C.reply.thread, target: '_blank', rel: 'noopener' }, 'Buka percakapan di Muse ', icon('external', 'ic-sm'))) : null) : null);
+}
+
+async function sendCompose() {
+  const C = UI.compose;
+  const text = C.text.trim();
+  if (!text) { toast('Isi pesan masih kosong.'); $('cmp-text')?.focus(); return; }
+  if (C.target === 'all' && (C.mode === 'chat' || C.mode === 'task')) {
+    const ok = await confirmDialog({ title: `Kirim ke ${nAgents()} Muse?`, text: 'Pesan yang sama dikirim ke semua Muse.', confirmLabel: 'Ya, kirim ke semua' });
+    if (!ok) return;
+  }
+  C.sending = true;
+  render();
+  try {
+    if (C.mode === 'chat' || C.mode === 'task') {
+      const out = await api('/api/control/send', { method: 'POST', json: { targetId: C.target, mode: C.mode, message: text, tryGateway: true } });
+      C.text = '';
+      toast(`Terkirim ke ${out.targetLabel || 'Muse'}.`);
+      refresh({ silent: true });
+    } else if (C.mode === 'live') {
+      const out = await gwAction('chat_brand', { model: C.target, user: 'CEO', prompt: text });
+      const res = out?.result || {};
+      C.reply = { head: `Balasan ${friendlyBrand(C.target)}`, text: res?.choices?.[0]?.message?.content || JSON.stringify(res, null, 2), thread: res.thread_url || null };
+      C.text = '';
+    } else {
+      await gwAction('submit_task', { model: C.target, prompt: text, idempotency_key: C.idem.trim() || undefined });
+      C.text = '';
+      C.idem = '';
+      toast('Tugas dijalankan. Hasilnya muncul di tab Balasan & tugas.');
+      refresh({ silent: true });
+    }
+  } catch (err) { toastErr(err); } finally { C.sending = false; render(); }
+}
+
+function viewReplies() {
+  const c = S.data.control;
+  const g = gw();
+  const replies = c.chatReplies.slice(0, 30);
+  const queue = [...c.inboxTasks.map((t) => ({ ...t, stage: 'Menunggu dibaca' })), ...c.inProgressTasks.slice(0, 12).map((t) => ({ ...t, stage: 'Sedang dikerjakan' }))];
+  const wa = c.waOutbox;
+
+  const replyFeed = replies.length
+    ? h('div', { class: 'panel feed' }, replies.map((r) => feedItem(`${detectAgent(r.name, r.preview)?.nama || 'Tim Muse'}`, r.updatedAt, r.preview, `r:${r.name}`)))
+    : h('div', { class: 'panel' }, emptyState('chat', 'Belum ada balasan', 'Kirim pesan dari tab "Kirim ke Muse". Balasannya muncul di sini.'));
+
+  const queuePanel = h('div', { class: 'panel feed' },
+    queue.length ? queue.map((t) => h('div', { class: 'feed-item' }, h('div', { class: 'feed-top' }, h('span', { class: 'feed-title', text: prettyFileName(t.name) || t.name }), pill(t.stage, t.stage === 'Menunggu dibaca' ? 'info' : 'pause'))))
+      : h('div', { class: 'feed-item muted', text: 'Antrean kosong. Semua tugas sudah diambil Muse.' }));
+
+  const tasks = g.tasks || [];
+  const taskRows = tasks.length ? tasks.map((t) => {
+    const ts = TASK_STATUS[t.status] || { label: t.status, cls: '' };
+    let out = '—';
+    if (t.thread_url) out = h('a', { href: t.thread_url, target: '_blank', rel: 'noopener' }, 'Buka percakapan');
+    else if (t.url) out = h('a', { href: t.url, target: '_blank', rel: 'noopener' }, 'Lihat file');
+    else if (t.text) out = String(t.text).slice(0, 60);
+    return h('tr', null,
+      h('td', { 'data-label': 'Tujuan' }, friendlyBrand(t.model), h('div', { class: 'small faint mono', text: (t.id || '').replace('task_', '#').slice(0, 9) })),
+      h('td', { 'data-label': 'Jenis', text: KIND_DISPLAY[t.kind] || t.kind || '—' }),
+      h('td', { 'data-label': 'Status' }, pill(ts.label, ts.cls)),
+      h('td', { 'data-label': 'Durasi', text: t.duration_sec != null ? `${String(t.duration_sec).replace('.', ',')} dtk` : '—' }),
+      h('td', { 'data-label': 'Hasil', class: 'wrap' }, out, t.webhook_url ? h('div', { class: 'small faint', text: WEBHOOK_STATUS[t.webhook_status] || 'Menunggu' }) : null),
+      h('td', { 'data-label': '' }, t.status === 'queued' || t.status === 'running'
+        ? btn('Batalkan', { cls: 'btn-sm btn-ghost', onClick: async (e) => {
+          const ok = await confirmDialog({ title: 'Batalkan tugas ini?', text: `Tugas untuk ${friendlyBrand(t.model)} akan dihentikan.`, confirmLabel: 'Ya, batalkan', danger: true });
+          if (!ok) return;
+          e.currentTarget.disabled = true;
+          try { await gwAction('cancel_task', { id: t.id }); await refresh({ silent: true }); toast('Tugas dibatalkan.'); } catch (err) { toastErr(err); }
+        } }) : null));
+  }) : [h('tr', null, h('td', { class: 'empty-cell', colspan: 6, text: 'Belum ada tugas latar belakang.' }))];
+
+  return h('div', null,
+    h('div', { class: 'two-col' },
+      h('div', null, h('div', { class: 'section-head' }, h('h2', { text: 'Balasan dari Muse' })), replyFeed),
+      h('div', null,
+        h('div', { class: 'section-head' }, h('h2', { text: 'Antrean di server' }), h('span', { class: 'aside', text: `${c.inboxTasks.length} baru · ${c.inProgressTasks.length} dikerjakan` })),
+        queuePanel,
+        h('div', { class: 'section-head', style: 'margin-top:28px' }, h('h2', { text: 'WhatsApp hari ini' }), h('span', { class: 'aside', text: 'Jam kirim 08.00–21.00 WIB' })),
+        h('dl', { class: 'facts' },
+          h('div', { class: 'fact' }, h('dt', { text: 'Terkirim' }), h('dd', { text: String(wa.sent || 0) })),
+          h('div', { class: 'fact' }, h('dt', { text: 'Antre' }), h('dd', { text: String(wa.queued || 0) })),
+          h('div', { class: 'fact' }, h('dt', { text: 'Gagal' }), h('dd', { style: wa.failed ? 'color:var(--stop)' : null, text: String(wa.failed || 0) }))))),
+    section('Tugas latar belakang', tasks.length ? `${tasks.length} tugas` : null,
+      h('div', { class: 'panel table-wrap' }, h('table', { class: 'table stack' },
+        h('thead', null, h('tr', null, ['Tujuan', 'Jenis', 'Status', 'Durasi', 'Hasil', ''].map((t) => h('th', { text: t })))),
+        h('tbody', null, taskRows)))),
+    (g.events || []).length ? section('Notifikasi tugas selesai', null, h('div', { class: 'panel feed' }, g.events.map((ev) =>
+      h('div', { class: 'feed-item' }, h('div', { class: 'feed-top' }, h('span', { text: `Tugas ${friendlyBrand(ev.model || ev.kind)} ${(TASK_STATUS[ev.status]?.label || 'selesai').toLowerCase()}` }), h('span', { class: 'feed-time', text: rel(ev.receivedAt) || fmtDT(ev.receivedAt) })))))) : null);
+}
+
+function feedItem(title, when, body, key, extra) {
+  const long = (body || '').length > 320;
+  const open = !!UI.expanded[key];
+  return h('div', { class: 'feed-item' },
+    h('div', { class: 'feed-top' }, h('span', { class: 'feed-title', text: title }), extra || null, h('span', { class: 'feed-time', text: rel(when) || fmtDT(when) })),
+    body ? h('div', { class: `feed-body${long && !open ? ' clamp' : ''}`, text: body }) : null,
+    long ? h('button', { class: 'text-btn', type: 'button', onclick: () => { UI.expanded[key] = !open; render(); } }, open ? 'Tutup' : 'Baca selengkapnya') : null);
+}
+
+/* =========================================================
+   MEDIA & LAPORAN
+   ========================================================= */
+
+function viewLibrary() {
+  const tab = ['media', 'laporan', 'riwayat'].includes(UI.sub) ? UI.sub : 'media';
+  const items = S.data.reports.length + S.data.results.length;
+  return h('div', null,
+    pageHead('Media & Laporan', 'Materi campaign di Google Drive dan hasil kerja Muse.'),
+    tabs([{ id: 'media', label: 'Media', n: S.data.media.length }, { id: 'laporan', label: 'Laporan', n: items }, { id: 'riwayat', label: 'Riwayat' }], tab, 'pustaka'),
+    tab === 'media' ? viewMedia() : tab === 'laporan' ? viewReports() : viewHistory());
+}
+
+function viewMedia() {
+  const drv = S.data.drive || {};
+  const q = UI.mediaQ.trim().toLowerCase();
+  const items = S.data.media.filter((m) => !q || String(m.fileName || '').toLowerCase().includes(q));
+  const folder = driveFolderUrl();
+
+  const search = h('input', { class: 'input', type: 'search', value: UI.mediaQ, placeholder: 'Cari nama file…', 'aria-label': 'Cari media' });
+  search.addEventListener('input', () => { UI.mediaQ = search.value; clearTimeout(search._t); search._t = setTimeout(() => { const pos = search.selectionStart; render(); const s2 = document.querySelector('.search input'); if (s2) { s2.focus(); s2.setSelectionRange(pos, pos); } }, 250); });
+
+  const toolbar = h('div', { class: 'toolbar' },
+    btn('Unggah', { cls: 'btn-primary', ic: 'upload', onClick: () => uploadDialog() }),
+    drv.pendingSyncCount > 0 ? btn(`Sinkronkan ${drv.pendingSyncCount} file ke Drive`, { ic: 'cloud', onClick: (e) => syncDrive(e.currentTarget) }) : null,
+    folder ? h('a', { class: 'btn btn-ghost', href: folder, target: '_blank', rel: 'noopener' }, icon('external', 'ic-sm'), 'Buka folder Drive') : null,
+    h('span', { class: 'grow' }),
+    h('label', { class: 'search' }, icon('search'), search));
+
+  const statusLine = drv.configured
+    ? h('p', { class: 'note', style: 'margin:-8px 0 20px' }, icon('cloud'), `Tersambung ke Google Drive (${drv.mode || 'aktif'}). File baru otomatis disalin ke folder campaign.`)
+    : h('div', { class: 'banner', style: 'margin-bottom:20px' }, icon('cloud'), h('div', null, h('strong', { text: 'Google Drive belum tersambung' }), 'File tetap tersimpan aman di server. ', h('a', { href: '#/pengaturan/drive' }, 'Sambungkan Drive')));
+
+  const grid = items.length
+    ? h('div', { class: 'media-grid' }, items.map((m) => {
+      const used = agents().filter((a) => a.campaign?.mediaId === m.id).map((a) => a.nama);
+      return h('article', { class: 'media-card' },
+        h('div', { class: 'media-prev' }, mediaPreview(m), m.driveStatus === 'synced' ? pill('Di Drive', 'run') : pill('Hanya di server', 'pause')),
+        h('div', { class: 'media-body' },
+          h('div', { class: 'fname', text: m.fileName || m.id }),
+          h('div', { class: 'small faint' }, [m.width && m.height ? `${m.width}×${m.height}` : '', fmtSize(m.size), rel(m.createdAt)].filter(Boolean).join(' · ')),
+          h('div', { class: 'small muted', text: used.length ? `Dipakai: ${used.join(', ')}` : 'Belum dipakai campaign' }),
+          h('div', { class: 'btn-row' },
+            btn('Pasang ke…', { cls: 'btn-sm', onClick: () => attachDialog(m) }),
+            m.driveViewUrl ? h('a', { class: 'btn btn-sm btn-ghost', href: m.driveViewUrl, target: '_blank', rel: 'noopener', 'aria-label': `Buka ${m.fileName} di Google Drive` }, icon('external', 'ic-sm'), 'Drive') : null)));
+    }))
+    : h('div', { class: 'panel' }, q ? emptyState('search', 'Tidak ada yang cocok', `Tidak ada file bernama "${UI.mediaQ}".`) : emptyState('library', 'Belum ada media', 'Unggah gambar atau video untuk dipakai di campaign.', btn('Unggah file', { cls: 'btn-primary', ic: 'upload', onClick: () => uploadDialog() })));
+
+  return h('div', null, toolbar, statusLine, grid);
+}
+
+async function syncDrive(b) {
+  b.disabled = true;
+  try {
+    const res = await api('/api/drive/sync', { method: 'POST' });
+    await refresh({ silent: true });
+    toast(`${res.synced ?? 0} dari ${res.totalPending ?? 0} file tersalin ke Google Drive.`);
+  } catch (err) { toastErr(err); b.disabled = false; }
+}
+
+function targetOptions(includeLibrary) {
+  return [
+    ...(includeLibrary ? [{ val: 'library_only', label: 'Simpan di pustaka saja' }] : []),
+    ...agents().map((a) => ({ val: a.id, label: `Pasang ke ${a.nama}` })),
+    { val: 'all', label: `Pasang ke semua ${nAgents()} Muse` },
+  ];
+}
+
+function attachDialog(m) {
+  return openDialog({
+    title: 'Pasang ke campaign',
+    body: (b) => {
+      const sel = h('select', { class: 'select', id: 'att-t' }, targetOptions(false).map((o) => h('option', { value: o.val, text: o.label.replace('Pasang ke ', '') })));
+      const warn = h('div', { class: 'banner', hidden: true }, icon('alert'), h('div', null, `Gambar campaign ke-${nAgents()} Muse akan diganti dengan file ini.`));
+      sel.addEventListener('change', () => { warn.hidden = sel.value !== 'all'; });
+      b.append(h('p', { text: `"${m.fileName}" akan menjadi gambar/video campaign Muse yang dipilih.` }),
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'att-t', text: 'Pasang ke' }), sel), warn);
+    },
+    actions: [
+      { label: 'Batal', cls: 'btn-ghost', value: false },
+      { label: 'Pasang', cls: 'btn-primary', ic: 'check', onClick: async (b) => {
+        const t = b.querySelector('#att-t').value;
+        await attachMedia(t, m.id);
+        toast(`Dipasang ke ${t === 'all' ? `${nAgents()} Muse` : agentById(t)?.nama}.`);
+      } },
+    ],
+  });
+}
+
+function uploadDialog() {
+  return openDialog({
+    title: 'Unggah gambar atau video',
+    body: (b) => {
+      b.append(
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'up-f', text: 'File' }), h('input', { class: 'input', id: 'up-f', type: 'file', accept: 'image/*,video/*' }),
+          h('span', { class: 'field-hint', text: 'Disalin ke Google Drive bila tersambung; kalau tidak, disimpan di server dulu.' })),
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'up-t', text: 'Setelah diunggah' }),
+          h('select', { class: 'select', id: 'up-t' }, targetOptions(true).map((o) => h('option', { value: o.val, text: o.label })))),
+        h('div', { class: 'progress', id: 'up-p', hidden: true }, h('span')));
+    },
+    actions: [
+      { label: 'Batal', cls: 'btn-ghost', value: false },
+      { label: 'Unggah', cls: 'btn-primary', ic: 'upload', onClick: async (b) => {
+        const file = b.querySelector('#up-f').files?.[0];
+        if (!file) throw new Error('Pilih file dulu.');
+        const target = b.querySelector('#up-t').value;
+        const prog = b.querySelector('#up-p');
+        prog.hidden = false;
+        const dims = await probeDims(file);
+        const med = await uploadSingleFile(file, { agentId: target === 'library_only' ? 'all' : target, ...dims }, (p) => { prog.firstChild.style.width = `${Math.round(p * 100)}%`; });
+        if (target !== 'library_only') await attachMedia(target, med.id);
+        else await refresh({ silent: true });
+        toast(target === 'library_only' ? `"${file.name}" tersimpan di pustaka.` : `"${file.name}" diunggah dan dipasang.`);
+      } },
+    ],
+  });
+}
+
+function viewReports() {
+  const all = [
+    ...S.data.reports.map((x) => ({ ...x, cat: reportCategory(x.name) })),
+    ...S.data.results.map((x) => ({ ...x, cat: 'done' })),
+  ].map((x) => ({ ...x, ag: detectAgent(x.name, x.preview) }))
+    .sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+  const q = UI.repQ.trim().toLowerCase();
+  const items = all.filter((x) =>
+    (UI.repFilter === 'all' || x.cat === UI.repFilter) &&
+    (!UI.repMuse || x.ag?.id === UI.repMuse) &&
+    (!q || `${x.name} ${x.preview || ''}`.toLowerCase().includes(q)));
+
+  const seg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Jenis laporan' }, [['all', 'Semua'], ['done', 'Selesai'], ['upcoming', 'Rencana']].map(([v, l]) =>
+    h('button', { type: 'button', role: 'radio', 'aria-checked': String(UI.repFilter === v), onclick: () => { UI.repFilter = v; render(); } }, l)));
+  const museSel = h('select', { class: 'select', 'aria-label': 'Saring per Muse' }, h('option', { value: '', text: 'Semua Muse' }), agents().map((a) => h('option', { value: a.id, selected: UI.repMuse === a.id, text: a.nama })));
+  museSel.addEventListener('change', () => { UI.repMuse = museSel.value; render(); });
+  const search = h('input', { class: 'input', type: 'search', value: UI.repQ, placeholder: 'Cari isi laporan…', 'aria-label': 'Cari laporan' });
+  search.addEventListener('change', () => { UI.repQ = search.value; render(); });
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { UI.repQ = search.value; render(); } });
+
+  return h('div', null,
+    h('div', { class: 'toolbar' }, seg, museSel, h('span', { class: 'grow' }), h('label', { class: 'search' }, icon('search'), search)),
+    items.length
+      ? h('div', { class: 'panel feed' }, items.map((x) => {
+        const long = (x.preview || '').length > 360;
+        const key = `rep:${x.name}`;
+        const open = !!UI.expanded[key];
+        return h('div', { class: 'feed-item' },
+          h('div', { class: 'feed-top' },
+            h('span', { class: 'feed-title', text: prettyFileName(x.name) || x.name }),
+            h('span', { class: 'feed-time', text: rel(x.updatedAt) || fmtDT(x.updatedAt) })),
+          h('div', { style: 'display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap' },
+            pill(x.cat === 'upcoming' ? 'Rencana' : 'Selesai', x.cat === 'upcoming' ? 'info' : 'run'),
+            h('span', { class: 'small muted', text: x.ag?.nama || 'Tim Muse' }),
+            h('span', { class: 'small faint mono', text: x.name })),
+          x.preview ? h('div', { class: `feed-body${long && !open ? ' clamp' : ''}`, text: x.preview }) : null,
+          long ? h('button', { class: 'text-btn', type: 'button', onclick: () => { UI.expanded[key] = !open; render(); } }, open ? 'Tutup' : 'Baca selengkapnya') : null);
+      }))
+      : h('div', { class: 'panel' }, emptyState('file', 'Belum ada laporan di sini', all.length ? 'Coba ubah saringan di atas.' : 'Muse menaruh laporan SELESAI_ dan RENCANA_ di server; nanti muncul di sini.')));
+}
+
+function viewHistory() {
+  const act = S.data.activity;
+  return h('div', null,
+    h('div', { class: 'section-head' }, h('h2', { text: 'Perubahan campaign' })),
+    act.length ? h('div', { class: 'panel feed' }, act.map((a) => h('div', { class: 'feed-item' }, h('div', { class: 'feed-top' }, h('span', { text: a.text }), h('span', { class: 'feed-time', text: rel(a.at) || fmtDT(a.at) })))))
+      : h('div', { class: 'panel' }, emptyState('clock', 'Belum ada riwayat', 'Setiap perubahan status, caption, dan gambar tercatat di sini.')),
+    section('Papan tugas Muse', 'KANBAN.md di server', S.data.kanbanMd ? h('pre', { class: 'raw', text: S.data.kanbanMd }) : h('div', { class: 'panel' }, emptyState('file', 'Papan tugas kosong'))));
+}
+
+/* =========================================================
+   PENGATURAN
+   ========================================================= */
+
+const SETTINGS = [
+  { id: 'drive', label: 'Google Drive', ic: 'cloud' },
+  { id: 'akun', label: 'Akun Muse', ic: 'key' },
+  { id: 'brand', label: 'Jalur brand', ic: 'link' },
+  { id: 'akses', label: 'Akses tim', ic: 'users' },
+  { id: 'log', label: 'Log aktivitas', ic: 'file' },
+  { id: 'protokol', label: 'Protokol Muse', ic: 'copy' },
+  { id: 'tampilan', label: 'Tampilan', ic: 'sun' },
+];
+
+function viewSettings() {
+  const tab = SETTINGS.some((s) => s.id === UI.sub) ? UI.sub : 'drive';
+  const nav = h('nav', { class: 'settings-nav', 'aria-label': 'Bagian pengaturan' }, SETTINGS.map((s) =>
+    h('a', { class: 'nav-item', href: `#/pengaturan/${s.id}`, 'aria-current': tab === s.id ? 'page' : null }, icon(s.ic, 'ic-sm'), h('span', { text: s.label }))));
+  const body = { drive: setDrive, akun: setAccounts, brand: setBrands, akses: setKeys, log: setLog, protokol: setProtocol, tampilan: setTheme }[tab]();
+  return h('div', null, pageHead('Pengaturan', 'Koneksi dan hal teknis yang jarang diubah.'), h('div', { class: 'settings' }, nav, h('div', null, body)));
+}
+
+function setDrive() {
+  const d = S.data.drive || {};
+  const st = d.lastError ? pill('Bermasalah', 'stop') : d.configured ? pill('Tersambung', 'run') : pill('Belum tersambung', 'pause');
+  const mode = d.mode && !['none', 'env'].includes(d.mode) ? d.mode : 'apps_script';
+  const modeSel = h('select', { class: 'select', id: 'drv-mode' },
+    [['apps_script', 'Google Apps Script (tanpa Google Cloud)'], ['oauth', 'Google OAuth refresh token (video besar)'], ['service_account', 'Service Account JSON']]
+      .map(([v, l]) => h('option', { value: v, selected: v === mode, text: l })));
+  const paneScript = h('div', null,
+    d.appsScriptTemplate ? h('div', { class: 'field' },
+      h('span', { class: 'field-label', text: '1. Salin kode ini ke script.google.com, lalu Deploy sebagai Web App' }),
+      h('div', { class: 'code-box' }, h('pre', { class: 'raw', text: d.appsScriptTemplate })),
+      h('div', null, btn('Salin kode', { cls: 'btn-sm', ic: 'copy', onClick: () => navigator.clipboard.writeText(d.appsScriptTemplate).then(() => toast('Kode Apps Script disalin.')) }))) : null,
+    h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'drv-url', text: `${d.appsScriptTemplate ? '2. ' : ''}URL Web App` }),
+      h('input', { class: 'input', id: 'drv-url', type: 'url', placeholder: 'https://script.google.com/macros/s/…/exec' }),
+      h('span', { class: 'field-hint', text: 'Kosongkan bila URL yang sudah tersambung tidak diganti.' })));
+  const paneOauth = h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'drv-oauth', text: 'JSON OAuth (client_id, client_secret, refresh_token)' }), h('textarea', { class: 'textarea mono', id: 'drv-oauth', rows: 4, spellcheck: 'false' }));
+  const paneSa = h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'drv-sa', text: 'Service Account JSON' }), h('textarea', { class: 'textarea mono', id: 'drv-sa', rows: 4, spellcheck: 'false' }),
+    h('span', { class: 'field-hint', text: 'Beri email service account akses Editor ke folder Drive campaign.' }));
+  const sync = () => { paneScript.hidden = modeSel.value !== 'apps_script'; paneOauth.hidden = modeSel.value !== 'oauth'; paneSa.hidden = modeSel.value !== 'service_account'; };
+  modeSel.addEventListener('change', sync);
+  sync();
+  const msg = h('p', { class: 'form-msg', role: 'status' });
+  const save = btn('Uji & simpan', { cls: 'btn-primary', ic: 'check', onClick: async (e) => {
+    const b = e.currentTarget;
+    const folderId = $('drv-folder').value.trim();
+    if (!folderId) { msg.textContent = 'ID folder Drive wajib diisi.'; msg.className = 'form-msg err'; return; }
+    b.disabled = true;
+    msg.textContent = 'Menguji koneksi ke folder Drive…'; msg.className = 'form-msg';
+    try {
+      const out = await api('/api/drive/config', { method: 'POST', json: {
+        mode: modeSel.value, folderId,
+        appsScriptUrl: $('drv-url')?.value.trim() || '',
+        oauthJson: $('drv-oauth')?.value.trim() || '',
+        serviceAccountJson: $('drv-sa')?.value.trim() || '',
+      } });
+      msg.textContent = `Tersambung ke folder "${out.folderName || folderId}".`; msg.className = 'form-msg ok';
+      await refresh({ silent: true });
+      toast('Google Drive tersambung.');
+    } catch (err) { msg.textContent = err.message; msg.className = 'form-msg err'; } finally { b.disabled = false; }
+  } });
+
+  return h('div', null,
+    h('div', { class: 'section-head' }, h('h2', { text: 'Google Drive' }), st),
+    h('div', { class: 'panel panel-pad' },
+      h('dl', { class: 'kv', style: 'margin-bottom:20px' },
+        h('dt', { text: 'Metode' }), h('dd', { text: d.mode || '—' }),
+        h('dt', { text: 'Folder' }), h('dd', null, driveFolderUrl() ? h('a', { href: driveFolderUrl(), target: '_blank', rel: 'noopener' }, 'Buka folder ', icon('external', 'ic-sm')) : '—'),
+        h('dt', { text: 'Terakhir diuji' }), h('dd', { text: d.lastTestedAt ? fmtDT(d.lastTestedAt) : '—' }),
+        h('dt', { text: 'Menunggu disalin' }), h('dd', { text: `${d.pendingSyncCount || 0} file` }),
+        d.lastError ? h('dt', { text: 'Kendala' }) : null, d.lastError ? h('dd', { style: 'color:var(--stop)', text: d.lastError }) : null),
+      h('div', { class: 'form-grid' },
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'drv-mode', text: 'Metode koneksi' }), modeSel),
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'drv-folder', text: 'ID folder Google Drive' }), h('input', { class: 'input mono', id: 'drv-folder', value: d.folderId || '', placeholder: 'contoh: 1AbC…' }))),
+      paneScript, paneOauth, paneSa,
+      h('div', { class: 'banner info', style: 'margin:4px 0 16px' }, icon('key'), h('div', null, h('strong', { text: 'Soal keamanan' }), 'Kunci JSON yang ditempel di sini dikirim ke server dan disimpan di sana. Lebih aman disimpan sebagai Environment Variable di Vercel.')),
+      msg,
+      h('div', { style: 'display:flex;justify-content:flex-end' }, save)));
+}
+
+function gwFacts() {
+  const g = gw();
+  const st = g.status || {};
+  const lanes = st.lanes || {};
+  const accounts = g.accounts || [];
+  const loggedIn = accounts.filter((a) => a.has_cookies).length;
+  const mock = st.driver?.driver === 'mock';
+  const ram = lanes.free_ram_mb != null ? `${(Number(lanes.free_ram_mb) / 1024).toFixed(1).replace('.', ',')} GB` : '—';
+  const f = (l, v, s) => h('div', { class: 'fact' }, h('dt', { text: l }), h('dd', null, v, s ? h('small', { text: s }) : null));
+  return h('dl', { class: 'facts', style: 'margin-bottom:28px' },
+    f('Penghubung', !g.reachable ? 'Mati' : mock ? 'Simulasi' : 'Aktif'),
+    f('Akun login', String(loggedIn), `dari ${accounts.length}`),
+    f('Memori bebas', lanes.emergency_low_ram ? 'Penuh' : ram),
+    f('Aktivitas 24 jam', String(g.stats?.total ?? 0), g.stats?.errors ? `· ${g.stats.errors} gagal` : ''));
+}
+
+function setAccounts() {
+  const g = gw();
+  const accounts = g.accounts || [];
+  return h('div', null,
+    h('div', { class: 'section-head' }, h('h2', { text: 'Akun Muse' }), btn('Tambah akun', { cls: 'btn-sm', ic: 'plus', onClick: () => accountDialog(null) })),
+    gwFacts(),
+    !g.reachable ? h('div', { class: 'banner bad', style: 'margin-bottom:16px' }, icon('alert'), h('div', null, h('strong', { text: 'Penghubung tidak menjawab' }), 'Data di bawah bisa jadi sudah lama.')) : null,
+    accounts.length ? h('div', { class: 'panel stack-list' }, accounts.map((a) => {
+      const label = a.enabled === false ? ['Nonaktif', ''] : a.status === 'invalid' ? ['Perlu login ulang', 'stop'] : a.status === 'cooling' ? ['Istirahat sebentar', 'pause'] : !a.has_cookies ? ['Belum login', 'pause'] : ['Aktif', 'run'];
+      return h('div', { class: 'stack-item' },
+        h('div', { class: 'stack-top' }, h('span', { class: 'stack-title', text: a.label || a.id }), pill(label[0], label[1])),
+        h('div', { class: 'tags' },
+          pill(`Dikerjakan ${a.busy || 0} · antre ${a.queued || 0} · maks ${a.cap || 2}`),
+          a.lanes?.warm_reduced ? pill('Dibatasi 1 tugas agar stabil', 'pause') : null),
+        a.last_error ? h('p', { class: 'small', style: 'margin-top:10px;color:var(--stop)', text: `Kendala terakhir: ${a.last_error}` }) : null,
+        h('div', { class: 'btn-row' },
+          btn(a.has_cookies ? 'Perbarui login' : 'Hubungkan login', { cls: 'btn-sm btn-primary', ic: 'key', onClick: () => accountDialog(a) }),
+          btn('Cek sisa kuota', { cls: 'btn-sm', onClick: async (e) => { e.currentTarget.disabled = true; try { await gwAction('account_action', { id: a.id, op: 'quota' }); await refresh({ silent: true }); toast(`Kuota ${a.label || a.id} diperbarui.`); } catch (err) { toastErr(err); } } }),
+          btn('Segarkan', { cls: 'btn-sm btn-ghost', onClick: async (e) => { e.currentTarget.disabled = true; try { await gwAction('account_action', { id: a.id, op: 'reset' }); await refresh({ silent: true }); toast(`Akun ${a.label || a.id} disegarkan.`); } catch (err) { toastErr(err); } } })));
+    })) : h('div', { class: 'panel' }, emptyState('key', 'Belum ada akun Muse', 'Tambahkan akun muse.ai supaya chat langsung dan tugas latar belakang bisa dipakai.')));
+}
+
+function accountDialog(existing) {
+  return openDialog({
+    title: existing ? `Login ${existing.label || existing.id}` : 'Tambah akun Muse',
+    body: (b) => b.append(
+      h('div', { class: 'banner info', style: 'margin-bottom:16px' }, icon('key'), h('div', null,
+        h('strong', { text: 'Cara mengambil login dari muse.ai' }),
+        h('ol', { style: 'margin:6px 0 0;padding-left:18px' },
+          h('li', { text: 'Di Chrome yang sudah login ke akun Muse ini, pasang ekstensi Cookie-Editor.' }),
+          h('li', { text: 'Buka muse.ai, klik ikon Cookie-Editor, lalu tekan Export.' }),
+          h('li', { text: 'Tempel hasilnya di kotak bawah, lalu Simpan.' })))),
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'acc-l', text: 'Nama akun' }), h('input', { class: 'input', id: 'acc-l', value: existing?.label || '', placeholder: 'contoh: Print & Pose' })),
+      h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'acc-c', text: 'Hasil export cookie' }), h('textarea', { class: 'textarea mono', id: 'acc-c', rows: 4, spellcheck: 'false', placeholder: 'Tempel di sini…' }),
+        h('span', { class: 'field-hint', text: 'Cookie sama berharganya dengan password. Jangan bagikan ke siapa pun.' }))),
+    actions: [
+      { label: 'Batal', cls: 'btn-ghost', value: false },
+      { label: 'Simpan login', cls: 'btn-primary', ic: 'check', onClick: async (b) => {
+        const label = b.querySelector('#acc-l').value.trim();
+        const cookies = b.querySelector('#acc-c').value.trim();
+        if (!label) throw new Error('Nama akun wajib diisi.');
+        if (!existing && !cookies) throw new Error('Tempel hasil export cookie dulu.');
+        await gwAction('account_save', { id: existing?.id || null, label, cookies, enabled: true });
+        await refresh({ silent: true });
+        toast('Login akun Muse tersimpan.');
+      } },
+    ],
+  });
+}
+
+function setBrands() {
+  const g = gw();
+  const combos = g.combos || [];
+  return h('div', null,
+    h('div', { class: 'section-head' }, h('h2', { text: 'Jalur brand' }), btn('Tambah jalur', { cls: 'btn-sm', ic: 'plus', onClick: () => comboDialog(null) })),
+    h('p', { class: 'muted', style: 'margin-bottom:16px', text: 'Tiap brand punya jalur obrolan sendiri supaya konteks pekerjaan tidak tercampur antar usaha.' }),
+    combos.length ? h('div', { class: 'panel stack-list' }, combos.map((c) => {
+      const pct = c.weekly_used_pct != null ? Math.min(100, Number(c.weekly_used_pct)) : null;
+      return h('div', { class: 'stack-item' },
+        h('div', { class: 'stack-top' },
+          h('div', null, h('div', { class: 'stack-title', text: friendlyBrand(c.name) }), h('div', { class: 'small faint', text: `${KIND_DISPLAY[c.kind] || c.kind || ''} · ${STRATEGY_DISPLAY[c.strategy] || c.strategy || ''}` })),
+          h('span', { class: 'small muted', text: `${c.requests_24h || 0} aktivitas hari ini` })),
+        h('div', { class: 'quota' },
+          h('div', { class: 'quota-bar', role: 'meter', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pct ?? 0, 'aria-label': 'Kuota mingguan terpakai' },
+            h('span', { class: pct >= 95 ? 'full' : pct >= 75 ? 'hi' : '', style: `width:${pct ?? 0}%` })),
+          h('div', { class: 'small faint', style: 'margin-top:6px', text: pct != null ? `Kuota mingguan terpakai ${pct}%` : 'Kuota belum dicek' })),
+        c.warning ? h('p', { class: 'small', style: 'margin-top:8px;color:var(--pause)', text: 'Mode ini memakai semua akun sekaligus, jadi kuota semua akun ikut terpotong.' }) : null,
+        (c.members || []).length ? h('div', { class: 'tags' }, c.members.map((m) => pill(`${m.label}${m.has_cookies ? '' : ' · belum login'}`, m.has_cookies ? 'run' : 'pause'))) : null,
+        h('div', { class: 'btn-row' },
+          (c.kind || 'chat') === 'chat' ? btn('Chat', { cls: 'btn-sm', ic: 'bolt', onClick: () => { UI.compose.mode = 'live'; UI.compose.target = c.name; go('masuk/kirim'); } }) : null,
+          btn('Atur', { cls: 'btn-sm btn-ghost', onClick: () => comboDialog(c) }),
+          !PROTECTED_COMBOS.includes(c.name) ? btn('Hapus', { cls: 'btn-sm btn-ghost btn-danger', ic: 'trash', onClick: async () => {
+            const ok = await confirmDialog({ title: `Hapus jalur ${friendlyBrand(c.name)}?`, text: 'Akun Muse di dalamnya tetap aman dan tidak ikut terhapus.', confirmLabel: 'Ya, hapus', danger: true });
+            if (!ok) return;
+            try { await gwAction('combo_delete', { id: c.id }); await refresh({ silent: true }); toast('Jalur dihapus.'); } catch (err) { toastErr(err); }
+          } }) : null));
+    })) : h('div', { class: 'panel' }, emptyState('link', 'Belum ada jalur brand', g.reachable ? 'Tambahkan jalur untuk tiap usaha.' : 'Penghubung Muse belum menjawab.')));
+}
+
+function comboDialog(existing) {
+  const accounts = gw().accounts || [];
+  return openDialog({
+    title: existing ? `Atur jalur ${friendlyBrand(existing.name)}` : 'Tambah jalur brand',
+    body: (b) => {
+      const strat = h('select', { class: 'select', id: 'cb-s' }, [
+        ['affinity', 'Satu akun tetap — percakapan nyambung (disarankan)'],
+        ['round_robin', 'Bergantian — bagi rata ke beberapa akun'],
+        ['lru', 'Akun paling senggang'],
+        ['fusion', 'Semua akun sekaligus — cepat, tapi boros kuota'],
+      ].map(([v, l]) => h('option', { value: v, selected: (existing?.strategy || 'affinity') === v, text: l })));
+      const warn = h('label', { class: 'check', hidden: strat.value !== 'fusion' }, h('input', { type: 'checkbox', id: 'cb-f', checked: existing?.strategy === 'fusion' }), 'Saya paham kuota semua akun yang dicentang akan ikut terpotong.');
+      strat.addEventListener('change', () => { warn.hidden = strat.value !== 'fusion'; });
+      b.append(
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'cb-n', text: 'Kode jalur' }), h('input', { class: 'input mono', id: 'cb-n', value: existing?.name || '', placeholder: 'contoh: admin-dj', readOnly: !!existing && PROTECTED_COMBOS.includes(existing.name) })),
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'cb-s', text: 'Cara membagi kerja ke akun' }), strat),
+        h('fieldset', { class: 'field', style: 'border:0;padding:0;margin:0 0 16px' }, h('legend', { class: 'field-label', text: 'Akun yang dipakai' }),
+          accounts.length ? accounts.map((a) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'cb-acc', value: a.id, checked: existing ? (existing.account_ids || []).includes(a.id) : false }), `${a.label || a.id}${a.has_cookies ? '' : ' (belum login)'}`))
+            : h('p', { class: 'small faint', text: 'Belum ada akun. Tambahkan di bagian Akun Muse.' })),
+        warn);
+    },
+    actions: [
+      { label: 'Batal', cls: 'btn-ghost', value: false },
+      { label: 'Simpan', cls: 'btn-primary', ic: 'check', onClick: async (b) => {
+        const name = b.querySelector('#cb-n').value.trim();
+        const strategy = b.querySelector('#cb-s').value;
+        const fusionOk = b.querySelector('#cb-f').checked;
+        if (!name) throw new Error('Kode jalur wajib diisi.');
+        if (strategy === 'fusion' && !fusionOk) throw new Error('Centang pernyataan kuota untuk memakai mode "Semua akun sekaligus".');
+        await gwAction('combo_save', {
+          id: existing?.id || null, name, strategy, kind: existing?.kind || 'chat',
+          account_ids: [...b.querySelectorAll('input[name=cb-acc]:checked')].map((x) => x.value),
+          allow_fusion: fusionOk,
+        });
+        await refresh({ silent: true });
+        toast('Jalur brand tersimpan.');
+      } },
+    ],
+  });
+}
+
+function setKeys() {
+  const g = gw();
+  const keys = g.keys || [];
+  const rows = keys.length ? keys.map((k) => h('tr', null,
+    h('td', { 'data-label': 'Pemegang' }, h('div', { style: 'font-weight:600', text: friendlyKey(k.name) }), k.note ? h('div', { class: 'small faint', text: k.note }) : null),
+    h('td', { 'data-label': 'Kode', class: 'mono', text: `${k.prefix || ''}…` }),
+    h('td', { 'data-label': 'Boleh akses' }, Array.isArray(k.allow) && k.allow.length ? h('div', { class: 'tags', style: 'margin:0' }, k.allow.map((m) => pill(friendlyBrand(m)))) : pill('Semua brand', 'info')),
+    h('td', { 'data-label': 'Status' }, pill(k.revoked ? 'Dibekukan' : 'Aktif', k.revoked ? 'stop' : 'run')),
+    h('td', { 'data-label': 'Hari ini', text: `${k.usage?.requests_24h || 0}×${k.usage?.errors_24h ? ` · ${k.usage.errors_24h} gagal` : ''}` }),
+    h('td', { 'data-label': '' }, h('div', { style: 'display:flex;gap:4px;justify-content:flex-end' },
+      btn('Ubah', { cls: 'btn-sm btn-ghost', onClick: () => keyDialog(k) }),
+      btn(k.revoked ? 'Aktifkan' : 'Bekukan', { cls: `btn-sm btn-ghost${k.revoked ? '' : ' btn-danger'}`, onClick: async () => {
+        if (!k.revoked) {
+          const ok = await confirmDialog({ title: `Bekukan akses ${friendlyKey(k.name)}?`, text: 'Pemegang kode ini tidak bisa memakai Muse sampai diaktifkan lagi.', confirmLabel: 'Ya, bekukan', danger: true });
+          if (!ok) return;
+        }
+        try { await gwAction('key_save', { id: k.id, revoked: !k.revoked }); await refresh({ silent: true }); toast(k.revoked ? 'Akses diaktifkan lagi.' : 'Akses dibekukan.'); } catch (err) { toastErr(err); }
+      } }))))) : [h('tr', null, h('td', { class: 'empty-cell', colspan: 6, text: 'Belum ada akses tim.' }))];
+  return h('div', null,
+    h('div', { class: 'section-head' }, h('h2', { text: 'Akses tim' }), btn('Buat akses', { cls: 'btn-sm', ic: 'plus', onClick: () => keyDialog(null) })),
+    h('p', { class: 'muted', style: 'margin-bottom:16px', text: 'Atur siapa yang boleh memakai Muse lewat penghubung, dan brand mana saja yang boleh mereka buka.' }),
+    h('div', { class: 'panel table-wrap' }, h('table', { class: 'table stack' },
+      h('thead', null, h('tr', null, ['Pemegang', 'Kode', 'Boleh akses', 'Status', 'Hari ini', ''].map((t) => h('th', { text: t })))),
+      h('tbody', null, rows))));
+}
+
+function keyDialog(existing) {
+  const brands = (gw().combos || []).length ? gw().combos.map((c) => ({ val: c.name, label: friendlyBrand(c.name) })) : PROTECTED_COMBOS.map((v) => ({ val: v, label: friendlyBrand(v) }));
+  const allow = Array.isArray(existing?.allow) ? existing.allow : [];
+  return openDialog({
+    title: existing ? `Ubah akses ${friendlyKey(existing.name)}` : 'Buat akses baru',
+    body: (b) => {
+      const box = h('div', { style: 'padding-left:28px', hidden: !allow.length }, brands.map((br) => h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'k-b', value: br.val, checked: allow.includes(br.val) }), br.label)));
+      const rAll = h('input', { type: 'radio', name: 'k-m', value: 'all', checked: !allow.length, onchange: () => { box.hidden = true; } });
+      const rSub = h('input', { type: 'radio', name: 'k-m', value: 'custom', checked: !!allow.length, onchange: () => { box.hidden = false; } });
+      b.append(
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'k-n', text: 'Nama pemegang' }), h('input', { class: 'input', id: 'k-n', value: existing?.name || '', placeholder: 'contoh: manajer-sales' })),
+        h('div', { class: 'field' }, h('label', { class: 'field-label', for: 'k-o', text: 'Keterangan (opsional)' }), h('input', { class: 'input', id: 'k-o', value: existing?.note || '', placeholder: 'contoh: hanya memantau Admin DJ' })),
+        h('fieldset', { style: 'border:0;padding:0;margin:0' }, h('legend', { class: 'field-label', text: 'Brand yang boleh diakses' }),
+          h('label', { class: 'check' }, rAll, 'Semua brand'), h('label', { class: 'check' }, rSub, 'Hanya brand tertentu'), box));
+    },
+    actions: [
+      { label: 'Batal', cls: 'btn-ghost', value: false },
+      { label: 'Simpan', cls: 'btn-primary', ic: 'check', onClick: async (b) => {
+        const name = b.querySelector('#k-n').value.trim();
+        if (!name) throw new Error('Nama pemegang wajib diisi.');
+        const mode = b.querySelector('input[name=k-m]:checked')?.value || 'all';
+        const list = mode === 'all' ? [] : [...b.querySelectorAll('input[name=k-b]:checked')].map((x) => x.value);
+        if (mode === 'custom' && !list.length) throw new Error('Centang minimal satu brand, atau pilih "Semua brand".');
+        const out = await gwAction('key_save', { id: existing?.id || null, name, note: b.querySelector('#k-o').value.trim(), allow: list });
+        await refresh({ silent: true });
+        if (out?.result?.api_key) setTimeout(() => showNewKey(out.result.api_key), 80);
+        else toast('Hak akses diperbarui.');
+      } },
+    ],
+  });
+}
+
+function showNewKey(key) {
+  return openDialog({
+    title: 'Simpan kode akses ini',
+    body: (b) => {
+      const inp = h('input', { class: 'input mono', readOnly: true, value: key, onclick: () => inp.select() });
+      b.append(h('div', { class: 'banner', style: 'margin-bottom:14px' }, icon('alert'), h('div', null, 'Kode lengkap hanya ditampilkan sekali ini. Salin dan simpan di tempat aman sekarang.')), inp);
+    },
+    actions: [{ label: 'Salin & tutup', cls: 'btn-primary', ic: 'copy', onClick: async () => { await navigator.clipboard.writeText(key).catch(() => {}); toast('Kode akses disalin.'); } }],
+  });
+}
+
+function friendlyPath(method, path) {
   const p = String(path || '');
-  if (p.includes('/v1/chat/completions') || p.includes('/v1/responses')) return 'Chat Langsung';
-  if (p === '/v1/tasks' && method === 'POST') return 'Titip Tugas Baru';
-  if (p.startsWith('/v1/tasks/') && method === 'DELETE') return 'Batalkan Tugas';
-  if (p.includes('/v1/images')) return 'Buat Gambar';
-  if (p.includes('/v1/videos')) return 'Buat Video';
-  if (p === '/v1/models') return 'Cek Daftar Brand';
+  if (p.includes('/v1/chat/completions') || p.includes('/v1/responses')) return 'Chat langsung';
+  if (p === '/v1/tasks' && method === 'POST') return 'Tugas baru';
+  if (p.startsWith('/v1/tasks/') && method === 'DELETE') return 'Batalkan tugas';
+  if (p.includes('/v1/images')) return 'Buat gambar';
+  if (p.includes('/v1/videos')) return 'Buat video';
+  if (p === '/v1/models') return 'Cek daftar brand';
   return `${method || ''} ${p}`.trim();
 }
 
-function friendlyDurationMs(ms) {
-  const n = Number(ms || 0);
-  if (n >= 1000) return `${(n / 1000).toFixed(1).replace('.', ',')} detik`;
-  return `${n} ms`;
-}
-
-function switchGatewayTab(tab) {
-  STATE.gwTab = GW_PANES.includes(tab) ? tab : 'combos';
-  GW_PANES.forEach((p) => {
-    const node = $(`gwp-${p}`);
-    if (node) node.hidden = p !== STATE.gwTab;
-  });
-  document.querySelectorAll('[data-gwtab]').forEach((b) => {
-    b.setAttribute('aria-pressed', String(b.dataset.gwtab === STATE.gwTab));
-  });
-}
-
-document.querySelectorAll('[data-gwtab]').forEach((b) => {
-  b.addEventListener('click', () => switchGatewayTab(b.dataset.gwtab));
-});
-
-async function gwAction(action, payload = {}) {
-  return api('/api/gateway/action', {
-    method: 'POST',
-    json: { action, ...payload },
-  });
-}
-
-function openGatewayModal(title, renderBodyFn, buttons) {
-  $('mgw-heading').textContent = title;
-  const body = $('mgw-body');
-  const foot = $('mgw-foot');
-  body.replaceChildren();
-  foot.replaceChildren();
-  setMsg($('mgw-msg'), '');
-  renderBodyFn(body);
-  buttons.forEach((btnCfg) => {
-    const b = el('button', `btn ${btnCfg.cls || 'btn-ghost'}`, btnCfg.label);
-    b.type = 'button';
-    b.addEventListener('click', async () => {
-      if (btnCfg.onClick) {
-        b.disabled = true;
-        try {
-          const ok = await btnCfg.onClick();
-          if (ok !== false) closeModals();
-        } catch (err) {
-          setMsg($('mgw-msg'), err.message, 'err');
-        } finally {
-          b.disabled = false;
-        }
-      } else {
-        closeModals();
-      }
-    });
-    foot.append(b);
-  });
-  openModal('modal-gw');
-}
-
-function renderGateway() {
-  const gw = STATE.gateway || { reachable: false };
-  const st = gw.status || {};
-  const stats = gw.stats || {};
-  const lanes = st.lanes || {};
-  const combos = gw.combos || [];
-  const accounts = gw.accounts || [];
-  const keys = gw.keys || [];
-  const tasks = gw.tasks || [];
-  const requests = gw.requests || [];
-  const events = gw.events || [];
-
-  const loggedInCount = accounts.filter((a) => a.has_cookies).length;
-  const isMockDriver = st.driver?.driver === 'mock';
-  const ramGb = lanes.free_ram_mb != null ? (Number(lanes.free_ram_mb) / 1024).toFixed(1).replace('.', ',') : '—';
-
-  // 4 Kartu Ringkasan Atas (Bahasa Awam)
-  const kpiBox = $('gw-kpis');
-  if (kpiBox) {
-    const kpiData = [
-      {
-        title: 'Status Penghubung Muse',
-        val: !gw.reachable ? 'Sedang Mati' : isMockDriver ? 'Aktif (Mode Simulasi)' : 'Aktif & Terhubung',
-        sub: !gw.reachable
-          ? 'Sedang menyambungkan ulang ke server vps-dimsum'
-          : isMockDriver
-            ? 'Siap dipakai uji coba · Hubungkan login akun Muse untuk live'
-            : 'Terhubung langsung ke browser Muse',
-      },
-      {
-        title: 'Jalur Perusahaan',
-        val: `${combos.length} Perusahaan`,
-        sub: `${loggedInCount} dari ${accounts.length} akun Muse sudah login`,
-      },
-      {
-        title: 'Kesehatan & Memori Server',
-        val: lanes.emergency_low_ram ? 'Memori Penuh' : 'Lega & Aman',
-        sub: lanes.emergency_low_ram
-          ? 'Tugas baru otomatis mengantre agar server tidak macet'
-          : `Sisa memori ${ramGb} GB · Maks ${lanes.max_lanes || 4} tugas bersamaan/akun`,
-      },
-      {
-        title: 'Aktivitas 24 Jam Terakhir',
-        val: `${stats.total ?? 0} Aktivitas`,
-        sub: `${keys.filter((k) => !k.revoked).length} akses tim aktif · ${stats.errors ?? 0} kendala`,
-      },
-    ];
-    kpiBox.replaceChildren(
-      ...kpiData.map((d) => {
-        const c = el('div', 'card');
-        c.append(el('div', 'muted small', d.title), el('div', 'gw-kpi-val', d.val), el('div', 'muted small', d.sub));
-        return c;
-      })
-    );
-  }
-
-  // 1. Kartu 6 Perusahaan (Combos)
-  const combosBox = $('gw-combos-list');
-  if (combosBox) {
-    combosBox.replaceChildren(
-      ...(combos.length
-        ? combos.map((c) => {
-            const card = el('div', 'card');
-            const head = el('div');
-            head.style.display = 'flex';
-            head.style.justifyContent = 'space-between';
-            head.style.alignItems = 'flex-start';
-            head.style.gap = '8px';
-            const titleWrap = el('div');
-            titleWrap.append(
-              el('strong', null, friendlyBrand(c.name)),
-              el('div', 'muted small', KIND_DISPLAY[c.kind] || c.kind)
-            );
-            head.append(titleWrap, el('span', 'chip c-running', STRATEGY_DISPLAY[c.strategy] || c.strategy));
-            card.append(head);
-
-            if (c.warning) {
-              card.append(el('div', 'gw-warn-box', 'Mode ini menjalankan semua akun sekaligus sehingga kuota semua akun ikut terpakai.'));
-            }
-
-            const pct = c.weekly_used_pct != null ? Math.min(100, Number(c.weekly_used_pct)) : 0;
-            const qbar = el('div', 'gw-qbar');
-            const fill = el('span');
-            fill.style.width = `${pct || 6}%`;
-            qbar.append(fill);
-            card.append(
-              qbar,
-              el(
-                'div',
-                'muted small',
-                `Kuota mingguan terpakai: ${c.weekly_used_pct != null ? c.weekly_used_pct + '%' : 'Belum dicek'} · ${c.requests_24h || 0} aktivitas hari ini`
-              )
-            );
-
-            const memWrap = el('div');
-            memWrap.style.display = 'flex';
-            memWrap.style.flexWrap = 'wrap';
-            memWrap.style.gap = '6px';
-            memWrap.style.marginTop = '10px';
-            (c.members || []).forEach((m) => {
-              memWrap.append(
-                el(
-                  'span',
-                  `chip ${m.has_cookies ? 'c-done' : 'c-paused'}`,
-                  `${m.label}: ${m.has_cookies ? 'Sudah Login' : 'Belum Login Muse'}`
-                )
-              );
-            });
-            card.append(memWrap);
-
-            const acts = el('div', 'task-actions');
-            acts.style.marginTop = '12px';
-            if (c.kind === 'chat') {
-              const bChat = el('button', 'btn btn-sm btn-blue', 'Chat Sekarang');
-              bChat.type = 'button';
-              bChat.onclick = () => {
-                switchGatewayTab('chat');
-                if ($('gwc-model')) $('gwc-model').value = c.name;
-                $('gwc-prompt')?.focus();
-              };
-              acts.append(bChat);
-            }
-            const bEdit = el('button', 'btn btn-sm btn-ghost', 'Pengaturan');
-            bEdit.type = 'button';
-            bEdit.onclick = () => openGwComboModal(c, accounts);
-            acts.append(bEdit);
-            if (!['admin-dj', 'bikin-jingle', 'indovoiceover', 'print-pose', 'instadeck', 'fluxy'].includes(c.name)) {
-              const bDel = el('button', 'btn btn-sm btn-ghost', 'Hapus');
-              bDel.type = 'button';
-              bDel.onclick = () => confirmDeleteCombo(c);
-              acts.append(bDel);
-            }
-            card.append(acts);
-            return card;
-          })
-        : [el('p', 'muted small', 'Belum ada jalur perusahaan yang terdaftar.')])
-    );
-  }
-
-  // 2. Akun Login Muse
-  const accBox = $('gw-accounts-list');
-  if (accBox) {
-    accBox.replaceChildren(
-      ...(accounts.length
-        ? accounts.map((a) => {
-            const card = el('div', 'card');
-            const head = el('div');
-            head.style.display = 'flex';
-            head.style.justifyContent = 'space-between';
-            head.style.alignItems = 'center';
-            const statusText = !a.enabled
-              ? 'Dinonaktifkan'
-              : a.status === 'invalid'
-                ? 'Perlu Login Ulang'
-                : a.status === 'cooling'
-                  ? 'Sedang Istirahat Sebentar'
-                  : 'Aktif';
-            head.append(
-              el('strong', null, a.label || a.id),
-              el('span', `chip ${a.enabled && a.status === 'active' ? 'c-done' : 'c-paused'}`, statusText)
-            );
-            card.append(head);
-
-            const chips = el('div');
-            chips.style.display = 'flex';
-            chips.style.flexWrap = 'wrap';
-            chips.style.gap = '6px';
-            chips.style.marginTop = '10px';
-            chips.append(
-              el(
-                'span',
-                `chip ${a.has_cookies ? 'c-done' : 'c-paused'}`,
-                a.has_cookies ? 'Sudah Terhubung ke Muse' : 'Belum Login (Tempel Sesi)'
-              ),
-              el(
-                'span',
-                'chip c-in-progress',
-                `Sedang kerja: ${a.busy || 0} · Antre: ${a.queued || 0} (Max. ${a.cap || 2} Task)`
-              )
-            );
-            card.append(chips);
-
-            if (a.lanes?.warm_reduced) {
-              card.append(el('div', 'gw-warn-box', 'Batas kerja otomatis sedang diturunkan ke 1 tugas berurutan agar akun tetap stabil.'));
-            }
-            if (a.last_error) {
-              card.append(el('div', 'gw-warn-box', `Catatan kendala terakhir: ${a.last_error}`));
-            }
-
-            const acts = el('div', 'task-actions');
-            acts.style.marginTop = '12px';
-            const bCookie = el('button', 'btn btn-sm btn-blue', a.has_cookies ? 'Perbarui Login' : 'Hubungkan Login');
-            bCookie.type = 'button';
-            bCookie.onclick = () => openGwAccountModal(a);
-            const bQuota = el('button', 'btn btn-sm btn-ghost', 'Cek Sisa Kuota');
-            bQuota.type = 'button';
-            bQuota.onclick = async () => {
-              await gwAction('account_action', { id: a.id, op: 'quota' });
-              await refreshState(true);
-              toast(`Sisa kuota ${a.label || a.id} berhasil diperbarui`);
-            };
-            const bReset = el('button', 'btn btn-sm btn-ghost', 'Segarkan Akun');
-            bReset.type = 'button';
-            bReset.onclick = async () => {
-              await gwAction('account_action', { id: a.id, op: 'reset' });
-              await refreshState(true);
-              toast(`Status akun ${a.label || a.id} disegarkan`);
-            };
-            acts.append(bCookie, bQuota, bReset);
-            card.append(acts);
-            return card;
-          })
-        : [el('p', 'muted small', 'Belum ada akun Muse yang ditambahkan.')])
-    );
-  }
-
-  // 3. Hak Akses Tim (API Keys)
-  const keysBody = $('gw-keys-tbody');
-  if (keysBody) {
-    keysBody.replaceChildren(
-      ...(keys.length
-        ? keys.map((k) => {
-            const tr = document.createElement('tr');
-            const tdName = el('td');
-            tdName.append(
-              el('strong', null, friendlyKeyName(k.name)),
-              k.note ? el('div', 'muted small', k.note) : ''
-            );
-            const tdPref = el('td', 'gw-mono', `${k.prefix}…`);
-            const tdAllow = el('td');
-            if (Array.isArray(k.allow) && k.allow.length) {
-              k.allow.forEach((m) => tdAllow.append(el('span', 'chip c-in-progress', friendlyBrand(m)), ' '));
-            } else {
-              tdAllow.append(el('span', 'chip c-done', 'Semua 6 Perusahaan'));
-            }
-            const tdStatus = el('td');
-            tdStatus.append(el('span', `chip ${k.revoked ? 'c-stopped' : 'c-done'}`, k.revoked ? 'Dibekukan' : 'Aktif'));
-            const tdReq = el('td', null, `${k.usage?.requests_24h || 0} kali`);
-            const tdErr = el('td', null, String(k.usage?.errors_24h || 0));
-            const tdAct = el('td');
-            const rowAct = el('div');
-            rowAct.style.display = 'flex';
-            rowAct.style.gap = '6px';
-            const bAllow = el('button', 'btn btn-sm btn-ghost', 'Ubah Hak Brand');
-            bAllow.type = 'button';
-            bAllow.onclick = () => openGwKeyModal(k, combos);
-            const bRev = el('button', 'btn btn-sm btn-ghost', k.revoked ? 'Aktifkan Lagi' : 'Bekukan');
-            bRev.type = 'button';
-            bRev.onclick = async () => {
-              await gwAction('key_save', { id: k.id, revoked: !k.revoked });
-              await refreshState(true);
-              toast(`Akses ${friendlyKeyName(k.name)} ${k.revoked ? 'diaktifkan kembali' : 'dibekukan sementara'}`);
-            };
-            rowAct.append(bAllow, bRev);
-            tdAct.append(rowAct);
-            tr.append(tdName, tdPref, tdAllow, tdStatus, tdReq, tdErr, tdAct);
-            return tr;
-          })
-        : [el('tr', null, '')])
-    );
-  }
-
-  // 4. Dropdown Pilihan Perusahaan (Chat & Titip Tugas)
-  const chatBrandOptions = combos.length
-    ? combos.filter((c) => c.kind === 'chat').map((c) => ({ val: c.name, label: friendlyBrand(c.name) }))
-    : [
-        { val: 'admin-dj', label: 'Admin DJ' },
-        { val: 'bikin-jingle', label: 'Bikin Jingle' },
-        { val: 'indovoiceover', label: 'Indovoiceover' },
-        { val: 'print-pose', label: 'Print & Pose' },
-        { val: 'instadeck', label: 'Instadeck' },
-        { val: 'fluxy', label: 'Fluxy' },
-      ];
-
-  const taskTargetOptions = [
-    ...chatBrandOptions.map((b) => ({ val: b.val, label: `${b.label} — Teks & Strategi` })),
-    { val: 'muse-image', label: 'Buat Gambar Baru (Muse Image)' },
-    { val: 'muse-video', label: 'Buat Video Baru (Muse Video)' },
-  ];
-
-  const chatSel = $('gwc-model');
-  if (chatSel) {
-    const prev = chatSel.value;
-    chatSel.replaceChildren(...chatBrandOptions.map((o) => new Option(o.label, o.val)));
-    if (prev && chatBrandOptions.some((o) => o.val === prev)) chatSel.value = prev;
-  }
-
-  const taskSel = $('gwt-model');
-  if (taskSel) {
-    const prev = taskSel.value;
-    taskSel.replaceChildren(...taskTargetOptions.map((o) => new Option(o.label, o.val)));
-    if (prev && taskTargetOptions.some((o) => o.val === prev)) taskSel.value = prev;
-  }
-
-  // Tabel Daftar Tugas
-  const tasksBody = $('gw-tasks-tbody');
-  if (tasksBody) {
-    tasksBody.replaceChildren(
-      ...(tasks.length
-        ? tasks.map((t) => {
-            const tr = document.createElement('tr');
-            const tdId = el('td', 'gw-mono', (t.id || '').replace('task_', '#').slice(0, 9));
-            tdId.title = t.id || '';
-            const tdMod = el('td');
-            tdMod.append(el('strong', null, friendlyBrand(t.model)));
-            const tdKind = el('td', null, KIND_DISPLAY[t.kind] || t.kind || '-');
-            const tdSt = el('td');
-            tdSt.append(
-              el(
-                'span',
-                `chip ${t.status === 'succeeded' ? 'c-done' : t.status === 'failed' ? 'c-stopped' : 'c-in-progress'}`,
-                TASK_STATUS_DISPLAY[t.status] || t.status
-              )
-            );
-            const tdWh = el('td');
-            tdWh.append(
-              t.webhook_url
-                ? el(
-                    'span',
-                    `chip ${t.webhook_status === 'delivered' ? 'c-done' : t.webhook_status === 'failed' ? 'c-stopped' : 'c-paused'}`,
-                    WEBHOOK_STATUS_DISPLAY[t.webhook_status] || 'Menunggu'
-                  )
-                : el('span', 'muted', '—')
-            );
-            const tdDur = el('td', null, t.duration_sec != null ? `${String(t.duration_sec).replace('.', ',')} detik` : '—');
-            const tdOut = el('td');
-            if (t.thread_url) {
-              const a = el('a', null, 'Buka Percakapan');
-              a.href = t.thread_url;
-              a.target = '_blank';
-              a.rel = 'noopener';
-              tdOut.append(a);
-            } else if (t.url) {
-              const a = el('a', null, 'Lihat File Media');
-              a.href = t.url;
-              a.target = '_blank';
-              a.rel = 'noopener';
-              tdOut.append(a);
-            } else {
-              tdOut.textContent = (t.text || '').slice(0, 45) || '—';
-            }
-            const tdAct = el('td');
-            if (t.status === 'queued' || t.status === 'running') {
-              const bc = el('button', 'btn btn-sm btn-ghost', 'Batalkan');
-              bc.type = 'button';
-              bc.onclick = async () => {
-                await gwAction('cancel_task', { id: t.id });
-                await refreshState(true);
-                toast('Tugas berhasil dibatalkan');
-              };
-              tdAct.append(bc);
-            }
-            tr.append(tdId, tdMod, tdKind, tdSt, tdWh, tdDur, tdOut, tdAct);
-            return tr;
-          })
-        : [
-            (() => {
-              const tr = document.createElement('tr');
-              const td = el('td', 'muted small', 'Belum ada tugas yang dititipkan.');
-              td.colSpan = 8;
-              tr.append(td);
-              return tr;
-            })(),
-          ])
-    );
-  }
-
-  const evBox = $('gw-events-list');
-  if (evBox) {
-    evBox.replaceChildren(
-      ...(events.length
-        ? events.map((ev) => {
-            const r = el('div', 'file-row');
-            const stLabel = TASK_STATUS_DISPLAY[ev.status] || ev.status || 'Selesai';
-            r.append(
-              el('span', null, `Tugas ${friendlyBrand(ev.model || ev.kind)} telah ${stLabel.toLowerCase()} dan tersimpan di Hasil & Laporan`),
-              el('span', 'muted small', fmtDT(ev.receivedAt))
-            );
-            return r;
-          })
-        : [el('p', 'muted small', 'Belum ada notifikasi tugas baru.')])
-    );
-  }
-
-  // 5. Filter & Tabel Riwayat Aktivitas
-  if ($('gwr-key') && $('gwr-combo')) {
-    const prevK = $('gwr-key').value;
-    const prevC = $('gwr-combo').value;
-    $('gwr-key').replaceChildren(
-      new Option('Semua Pemegang Akses', ''),
-      ...keys.map((k) => new Option(friendlyKeyName(k.name), k.id)),
-      new Option('Admin Pengelola', 'admin')
-    );
-    $('gwr-combo').replaceChildren(
-      new Option('Semua Perusahaan', ''),
-      ...combos.map((c) => new Option(friendlyBrand(c.name), c.name))
-    );
-    $('gwr-key').value = prevK;
-    $('gwr-combo').value = prevC;
-  }
-  renderGatewayRequestsTable(requests, accounts);
-}
-
-function renderGatewayRequestsTable(rows, accounts = STATE.gateway?.accounts || []) {
-  const tbody = $('gw-req-tbody');
-  if (!tbody) return;
-  const accName = (id) => {
-    if (!id || id === 'anonymous') return 'Simulasi';
-    const found = accounts.find((a) => a.id === id);
-    return found ? found.label || found.id : id;
+function setLog() {
+  const g = gw();
+  const keys = g.keys || [];
+  const combos = g.combos || [];
+  const accounts = g.accounts || [];
+  const rows = UI.gwReqRows || g.requests || [];
+  const F = UI.gwFilter;
+  const mk = (id, label, opts, val) => {
+    const s = h('select', { class: 'select', id, 'aria-label': label }, opts.map(([v, l]) => h('option', { value: v, selected: v === val, text: l })));
+    return s;
   };
-  tbody.replaceChildren(
-    ...(rows.length
-      ? rows.map((r) => {
-          const tr = document.createElement('tr');
-          if (r.denied) tr.className = 'gw-denied-row';
-          const outcomeText = r.denied
-            ? 'Ditolak (Tidak Punya Izin Brand)'
-            : r.status_code >= 200 && r.status_code < 300
-              ? 'Berhasil'
-              : `Gagal (${r.status_code})`;
-          tr.append(
-            el('td', 'gw-mono', new Date((r.ts || 0) * 1000).toLocaleTimeString('id-ID')),
-            el('td', null, friendlyActivityPath(r.method, r.path)),
-            el('td', null, friendlyBrand(r.combo || r.model)),
-            el('td', null, friendlyKeyName(r.key_name || r.key_id)),
-            el('td', null, accName(r.account_id)),
-            el('td', null, outcomeText),
-            el('td', 'gw-mono', friendlyDurationMs(r.latency_ms))
-          );
-          return tr;
-        })
-      : [
-          (() => {
-            const tr = document.createElement('tr');
-            const td = el('td', 'muted small', 'Belum ada catatan aktivitas yang sesuai saringan.');
-            td.colSpan = 7;
-            tr.append(td);
-            return tr;
-          })(),
-        ])
-  );
+  const sKey = mk('lg-k', 'Pemegang akses', [['', 'Semua pemegang'], ...keys.map((k) => [k.id, friendlyKey(k.name)]), ['admin', 'Admin pengelola']], F.key);
+  const sCombo = mk('lg-c', 'Brand', [['', 'Semua brand'], ...combos.map((c) => [c.name, friendlyBrand(c.name)])], F.combo);
+  const sSt = mk('lg-s', 'Hasil', [['', 'Semua hasil'], ['2xx', 'Berhasil'], ['denied', 'Ditolak (tanpa izin brand)'], ['failed', 'Tugas gagal'], ['5xx', 'Gangguan koneksi']], F.status);
+  const accName = (id) => (!id || id === 'anonymous' ? 'Simulasi' : accounts.find((a) => a.id === id)?.label || id);
+  const apply = btn('Saring', { cls: 'btn-sm', ic: 'search', onClick: async (e) => {
+    UI.gwFilter = { key: sKey.value, combo: sCombo.value, status: sSt.value };
+    e.currentTarget.disabled = true;
+    try {
+      const out = await gwAction('filter_requests', { key_id: sKey.value, combo: sCombo.value, status: sSt.value });
+      UI.gwReqRows = out?.result?.data || [];
+      render();
+    } catch (err) { toastErr(err); e.currentTarget.disabled = false; }
+  } });
+  const body = rows.length ? rows.map((r) => {
+    const outcome = r.denied ? ['Ditolak', 'stop'] : r.status_code >= 200 && r.status_code < 300 ? ['Berhasil', 'run'] : [`Gagal (${r.status_code})`, 'stop'];
+    return h('tr', null,
+      h('td', { 'data-label': 'Jam', class: 'mono', text: new Date((r.ts || 0) * 1000).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) }),
+      h('td', { 'data-label': 'Aktivitas', text: friendlyPath(r.method, r.path) }),
+      h('td', { 'data-label': 'Brand', text: friendlyBrand(r.combo || r.model) }),
+      h('td', { 'data-label': 'Oleh', text: friendlyKey(r.key_name || r.key_id) }),
+      h('td', { 'data-label': 'Akun', text: accName(r.account_id) }),
+      h('td', { 'data-label': 'Hasil' }, pill(outcome[0], outcome[1])),
+      h('td', { 'data-label': 'Waktu', class: 'mono', text: Number(r.latency_ms) >= 1000 ? `${(r.latency_ms / 1000).toFixed(1).replace('.', ',')} dtk` : `${r.latency_ms || 0} ms` }));
+  }) : [h('tr', null, h('td', { class: 'empty-cell', colspan: 7, text: 'Belum ada aktivitas yang cocok.' }))];
+  return h('div', null,
+    h('div', { class: 'section-head' }, h('h2', { text: 'Log aktivitas penghubung' })),
+    h('div', { class: 'toolbar' }, sKey, sCombo, sSt, apply, UI.gwReqRows ? btn('Hapus saringan', { cls: 'btn-sm btn-ghost', onClick: () => { UI.gwReqRows = null; UI.gwFilter = { key: '', combo: '', status: '' }; render(); } }) : null),
+    h('div', { class: 'panel table-wrap' }, h('table', { class: 'table stack' },
+      h('thead', null, h('tr', null, ['Jam', 'Aktivitas', 'Brand', 'Oleh', 'Akun', 'Hasil', 'Waktu'].map((t) => h('th', { text: t })))),
+      h('tbody', null, body))));
 }
 
-function confirmDeleteCombo(combo) {
-  openGatewayModal(
-    `Hapus Jalur ${friendlyBrand(combo.name)}?`,
-    (body) => {
-      body.append(
-        el('p', 'small', `Jalur "${friendlyBrand(combo.name)}" akan dihapus. Akun Muse di dalamnya tetap aman dan tidak ikut terhapus.`)
-      );
-    },
-    [
-      { label: 'Batal', cls: 'btn-ghost' },
-      {
-        label: 'Ya, Hapus',
-        cls: 'btn-blue',
-        onClick: async () => {
-          await gwAction('combo_delete', { id: combo.id });
-          await refreshState(true);
-          toast(`Jalur ${friendlyBrand(combo.name)} dihapus`);
-          return true;
-        },
-      },
-    ]
-  );
+function protocolText(a) {
+  const folder = driveFolderUrl() || 'folder Google Drive campaign';
+  return `Setiap jam (menit :00 WIB) dan sebelum mengirim campaign Sales/Marketing (Email/WhatsApp/Instagram), baca file \`/data/workspace/campaigns/${a.fileKey}.md\` di VM \`vps-dimsum\`. Jika status **PAUSED / HOLD** atau **STOPPED**, tahan pengiriman keluar sampai kembali **RUNNING**. Jika ada pembaruan Caption atau Image Campaign di Google Drive (${folder}), gunakan versi terbaru tersebut. Tetap kirim laporan \`SELESAI_${a.fileKey}_...\` dan \`RENCANA_${a.fileKey}_...\` ke \`/data/workspace/reports/\`.`;
 }
 
-function openGwComboModal(existing, accounts) {
-  openGatewayModal(
-    existing ? `Pengaturan Jalur — ${friendlyBrand(existing.name)}` : 'Tambah Jalur Perusahaan Baru',
-    (body) => {
-      const l1 = el('label', 'lbl', 'Kode / Nama Jalur Brand');
-      const iName = el('input', 'in');
-      iName.id = 'mgw-cname';
-      iName.value = existing?.name || '';
-      iName.placeholder = 'Contoh: admin-dj';
-
-      const l2 = el('label', 'lbl', 'Cara Pembagian Kerja ke Akun Muse');
-      const iStrat = el('select', 'in');
-      iStrat.id = 'mgw-cstrat';
-      [
-        ['affinity', 'Connect — Pakai 1 akun tetap agar percakapan nyambung (Disarankan)'],
-        ['round_robin', 'Giliran Bergantian — Bagi rata pekerjaan ke beberapa akun'],
-        ['lru', 'Akun Paling Senggang — Pilih akun yang paling lama istirahat'],
-        ['fusion', 'Semua Akun Sekaligus — Paling cepat, tapi memotong kuota semua akun'],
-      ].forEach(([val, text]) => {
-        const o = new Option(text, val);
-        if ((existing?.strategy || 'affinity') === val) o.selected = true;
-        iStrat.append(o);
-      });
-
-      const l3 = el('label', 'lbl', 'Pilih Akun Muse yang Dipakai untuk Brand Ini');
-      const accWrap = el('div');
-      accWrap.style.display = 'flex';
-      accWrap.style.flexDirection = 'column';
-      accWrap.style.gap = '8px';
-      accounts.forEach((a) => {
-        const lb = el('label', 'small');
-        lb.style.display = 'flex';
-        lb.style.gap = '8px';
-        lb.style.alignItems = 'center';
-        const chk = document.createElement('input');
-        chk.type = 'checkbox';
-        chk.name = 'mgw-cacc';
-        chk.value = a.id;
-        chk.checked = existing ? existing.account_ids.includes(a.id) : false;
-        lb.append(chk, `${a.label || a.id} (${a.has_cookies ? 'Sudah Login' : 'Belum Login'})`);
-        accWrap.append(lb);
-      });
-
-      const lf = el('label', 'small');
-      lf.style.display = 'flex';
-      lf.style.gap = '8px';
-      lf.style.marginTop = '12px';
-      const chkF = document.createElement('input');
-      chkF.type = 'checkbox';
-      chkF.id = 'mgw-cfusion';
-      chkF.checked = existing?.strategy === 'fusion';
-      lf.append(chkF, 'Saya mengerti bila memilih "Semua Akun Sekaligus", kuota seluruh akun yang dicentang akan ikut terpotong.');
-
-      body.append(l1, iName, l2, iStrat, l3, accWrap, lf);
-    },
-    [
-      { label: 'Batal', cls: 'btn-ghost' },
-      {
-        label: 'Simpan Pengaturan',
-        cls: 'btn-blue',
-        onClick: async () => {
-          const ids = Array.from(document.querySelectorAll('input[name=mgw-cacc]:checked')).map((x) => x.value);
-          await gwAction('combo_save', {
-            id: existing?.id || null,
-            name: $('mgw-cname').value.trim(),
-            strategy: $('mgw-cstrat').value,
-            kind: existing?.kind || 'chat',
-            account_ids: ids,
-            allow_fusion: $('mgw-cfusion').checked,
-          });
-          await refreshState(true);
-          toast('Pengaturan jalur perusahaan disimpan');
-          return true;
-        },
-      },
-    ]
-  );
+function setProtocol() {
+  return h('div', null,
+    h('div', { class: 'section-head' }, h('h2', { text: 'Protokol Muse' })),
+    h('p', { class: 'muted', style: 'margin-bottom:16px', text: 'Instruksi tetap yang ditempel ke tiap Muse supaya ia patuh pada status campaign di dashboard ini. Salin lalu tempel ke pengaturan Muse bila Muse baru dibuat ulang.' }),
+    h('div', { class: 'panel stack-list' }, agents().map((a) => h('div', { class: 'stack-item' },
+      h('div', { class: 'stack-top' }, h('div', { style: 'display:flex;gap:12px;align-items:center' }, h('span', { class: 'ava', text: initials(a.nama) }), h('div', null, h('div', { class: 'stack-title', text: a.nama }), h('div', { class: 'small faint mono', text: `${a.fileKey || a.id}.md` }))),
+        btn('Salin protokol', { cls: 'btn-sm', ic: 'copy', onClick: () => navigator.clipboard.writeText(protocolText(a)).then(() => toast(`Protokol ${a.nama} disalin.`)) }))))));
 }
 
-function openGwAccountModal(existing) {
-  openGatewayModal(
-    existing ? `Hubungkan Login Muse — ${existing.label || existing.id}` : 'Tambah Akun Login Muse Baru',
-    (body) => {
-      const stepsBox = el('div', 'gw-warn-box');
-      stepsBox.style.marginTop = '0';
-      stepsBox.append(
-        el('strong', null, 'Cara mudah mengambil login dari muse.ai (cukup 30 detik):'),
-        el('div', 'small', '1. Di Chrome tempat akun Muse perusahaan ini sudah login, pasang ekstensi gratis "Cookie-Editor".'),
-        el('div', 'small', '2. Buka halaman muse.ai, klik ikon Cookie-Editor di pojok kanan atas Chrome → klik tombol "Export" (otomatis tersalin).'),
-        el('div', 'small', '3. Klik kotak di bawah ini → Paste (Ctrl+V / Cmd+V) → klik Simpan Login!')
-      );
-
-      const l1 = el('label', 'lbl', 'Nama Perusahaan / Akun');
-      const iLbl = el('input', 'in');
-      iLbl.id = 'mgw-alabel';
-      iLbl.value = existing?.label || '';
-      iLbl.placeholder = 'Contoh: Print & Pose';
-
-      const l2 = el('label', 'lbl', 'Tempel Hasil Export Cookie muse.ai di Sini');
-      const iCk = el('textarea', 'in');
-      iCk.id = 'mgw-acookies';
-      iCk.rows = 4;
-      iCk.placeholder = 'Langsung Paste (Ctrl+V / Cmd+V) hasil Export dari Cookie-Editor di sini...';
-      body.append(stepsBox, l1, iLbl, l2, iCk);
-    },
-    [
-      { label: 'Batal', cls: 'btn-ghost' },
-      {
-        label: 'Simpan Login',
-        cls: 'btn-blue',
-        onClick: async () => {
-          await gwAction('account_save', {
-            id: existing?.id || null,
-            label: $('mgw-alabel').value.trim(),
-            cookies: $('mgw-acookies').value.trim(),
-            enabled: true,
-          });
-          await refreshState(true);
-          toast('Login akun Muse berhasil disimpan');
-          return true;
-        },
-      },
-    ]
-  );
+function setTheme() {
+  const cur = localStorage.getItem('rkm_theme') || 'system';
+  return h('div', null,
+    h('div', { class: 'section-head' }, h('h2', { text: 'Tampilan' })),
+    h('div', { class: 'panel panel-pad' },
+      h('p', { class: 'field-label', text: 'Tema' }),
+      h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Tema' }, [['light', 'Terang', 'sun'], ['dark', 'Gelap', 'moon'], ['system', 'Ikuti perangkat', 'monitor']].map(([v, l, ic]) =>
+        h('button', { type: 'button', role: 'radio', 'aria-checked': String(cur === v), onclick: () => { applyTheme(v); render(); } }, icon(ic, 'ic-sm'), l))),
+      h('p', { class: 'note' }, icon('clock'), `Data disinkronkan otomatis tiap ${CFG.POLL_MS / 1000} detik selama halaman terbuka.`),
+      DEMO ? h('div', { class: 'banner info', style: 'margin-top:16px' }, icon('alert'), h('div', null, h('strong', { text: 'Mode demo aktif' }), 'Semua data contoh dan tidak ada yang dikirim ke server.')) : null));
 }
 
-function openGwKeyModal(existing, combos = STATE.gateway?.combos || []) {
-  const brandList = combos.length
-    ? combos.map((c) => ({ val: c.name, label: friendlyBrand(c.name) }))
-    : [
-        { val: 'admin-dj', label: 'Admin DJ' },
-        { val: 'bikin-jingle', label: 'Bikin Jingle' },
-        { val: 'indovoiceover', label: 'Indovoiceover' },
-        { val: 'print-pose', label: 'Print & Pose' },
-        { val: 'instadeck', label: 'Instadeck' },
-        { val: 'fluxy', label: 'Fluxy' },
-      ];
-
-  openGatewayModal(
-    existing ? `Atur Hak Akses — ${friendlyKeyName(existing.name)}` : 'Buat Akses Baru untuk Tim / Pimpinan',
-    (body) => {
-      const l1 = el('label', 'lbl', 'Nama Pemegang Akses');
-      const iN = el('input', 'in');
-      iN.id = 'mgw-kname';
-      iN.value = existing?.name || '';
-      iN.placeholder = 'Contoh: manajer-sales';
-
-      const l2 = el('label', 'lbl', 'Keterangan Jabatan / Kegunaan (Opsional)');
-      const iNote = el('input', 'in');
-      iNote.id = 'mgw-knote';
-      iNote.value = existing?.note || '';
-      iNote.placeholder = 'Contoh: Memantau divisi Admin DJ saja';
-
-      const l3 = el('label', 'lbl', 'Perusahaan Mana Saja yang Boleh Diakses?');
-      const currentAllow = Array.isArray(existing?.allow) ? existing.allow : [];
-      const isRestricted = currentAllow.length > 0;
-
-      const modeWrap = el('div');
-      modeWrap.style.display = 'flex';
-      modeWrap.style.flexDirection = 'column';
-      modeWrap.style.gap = '8px';
-      modeWrap.style.marginTop = '4px';
-
-      const rAllLbl = el('label', 'small');
-      rAllLbl.style.display = 'flex';
-      rAllLbl.style.gap = '8px';
-      rAllLbl.style.alignItems = 'center';
-      const rAll = document.createElement('input');
-      rAll.type = 'radio';
-      rAll.name = 'mgw-kmode';
-      rAll.value = 'all';
-      rAll.checked = !isRestricted;
-      rAllLbl.append(rAll, 'Boleh akses semua 6 perusahaan (Akses Penuh)');
-
-      const rSubLbl = el('label', 'small');
-      rSubLbl.style.display = 'flex';
-      rSubLbl.style.gap = '8px';
-      rSubLbl.style.alignItems = 'center';
-      const rSub = document.createElement('input');
-      rSub.type = 'radio';
-      rSub.name = 'mgw-kmode';
-      rSub.value = 'custom';
-      rSub.checked = isRestricted;
-      rSubLbl.append(rSub, 'Batasi hanya ke perusahaan tertentu yang dicentang:');
-
-      const chkBoxWrap = el('div');
-      chkBoxWrap.style.display = 'grid';
-      chkBoxWrap.style.gridTemplateColumns = 'repeat(2, minmax(0, 1fr))';
-      chkBoxWrap.style.gap = '8px';
-      chkBoxWrap.style.padding = '10px 12px';
-      chkBoxWrap.style.borderRadius = '12px';
-      chkBoxWrap.style.background = 'var(--surface-subtle)';
-      chkBoxWrap.hidden = !isRestricted;
-
-      brandList.forEach((b) => {
-        const lb = el('label', 'small');
-        lb.style.display = 'flex';
-        lb.style.gap = '8px';
-        lb.style.alignItems = 'center';
-        const c = document.createElement('input');
-        c.type = 'checkbox';
-        c.name = 'mgw-kbrand';
-        c.value = b.val;
-        c.checked = currentAllow.includes(b.val);
-        lb.append(c, b.label);
-        chkBoxWrap.append(lb);
-      });
-
-      rAll.onchange = () => { chkBoxWrap.hidden = true; };
-      rSub.onchange = () => { chkBoxWrap.hidden = false; };
-
-      modeWrap.append(rAllLbl, rSubLbl, chkBoxWrap);
-      body.append(l1, iN, l2, iNote, l3, modeWrap);
-    },
-    [
-      { label: 'Batal', cls: 'btn-ghost' },
-      {
-        label: 'Simpan Hak Akses',
-        cls: 'btn-blue',
-        onClick: async () => {
-          const mode = document.querySelector('input[name=mgw-kmode]:checked')?.value || 'all';
-          const allow =
-            mode === 'all'
-              ? []
-              : Array.from(document.querySelectorAll('input[name=mgw-kbrand]:checked')).map((x) => x.value);
-          if (mode === 'custom' && allow.length === 0) {
-            throw new Error('Centang minimal 1 perusahaan, atau pilih "Boleh akses semua 6 perusahaan".');
-          }
-          const out = await gwAction('key_save', {
-            id: existing?.id || null,
-            name: $('mgw-kname').value.trim(),
-            note: $('mgw-knote').value.trim(),
-            allow,
-          });
-          await refreshState(true);
-          if (out?.result?.api_key) {
-            setTimeout(() => {
-              openGatewayModal(
-                'Simpan Kode Akses Baru Ini',
-                (b2) => {
-                  b2.append(
-                    el('div', 'gw-warn-box', 'Salin kode di bawah sekarang. Demi keamanan, kode lengkap ini hanya ditampilkan satu kali ini saja.'),
-                    (() => {
-                      const inp = el('input', 'in gw-mono');
-                      inp.readOnly = true;
-                      inp.value = out.result.api_key;
-                      inp.onclick = () => inp.select();
-                      return inp;
-                    })()
-                  );
-                },
-                [
-                  {
-                    label: 'Salin Kode & Tutup',
-                    cls: 'btn-blue',
-                    onClick: async () => {
-                      await navigator.clipboard.writeText(out.result.api_key).catch(() => {});
-                      toast('Kode akses berhasil disalin');
-                      return true;
-                    },
-                  },
-                ]
-              );
-            }, 60);
-          } else {
-            toast('Hak akses berhasil diperbarui');
-          }
-          return true;
-        },
-      },
-    ]
-  );
-}
-
-$('btn-gw-new-combo')?.addEventListener('click', () => openGwComboModal(null, STATE.gateway?.accounts || []));
-$('btn-gw-new-acc')?.addEventListener('click', () => openGwAccountModal(null));
-$('btn-gw-new-key')?.addEventListener('click', () => openGwKeyModal(null, STATE.gateway?.combos || []));
-
-$('btn-gwr-filter')?.addEventListener('click', async () => {
-  try {
-    const out = await gwAction('filter_requests', {
-      key_id: $('gwr-key').value,
-      combo: $('gwr-combo').value,
-      status: $('gwr-status').value,
-    });
-    renderGatewayRequestsTable(out?.result?.data || []);
-    toast('Riwayat aktivitas berhasil disaring');
-  } catch (err) {
-    toast(err.message);
-  }
-});
-
-$('form-gw-task')?.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = $('btn-gwt-submit');
-  btn.disabled = true;
-  try {
-    await gwAction('submit_task', {
-      model: $('gwt-model').value,
-      prompt: $('gwt-prompt').value.trim(),
-      idempotency_key: $('gwt-idem').value.trim() || undefined,
-    });
-    $('gwt-prompt').value = '';
-    await refreshState(true);
-    toast('Tugas berhasil dijalankan! Hasilnya akan otomatis masuk begitu selesai.');
-  } catch (err) {
-    toast(err.message);
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-$('form-gw-chat')?.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const btn = $('btn-gwc-send');
-  const origLabel = btn.textContent;
-  btn.disabled = true;
-  btn.textContent = 'Menunggu balasan Muse...';
-  try {
-    const chosenBrand = $('gwc-model').value;
-    const out = await gwAction('chat_brand', {
-      model: chosenBrand,
-      user: $('gwc-user').value.trim() || 'CEO',
-      prompt: $('gwc-prompt').value.trim(),
-    });
-    const res = out?.result || {};
-    const txt = res?.choices?.[0]?.message?.content || JSON.stringify(res, null, 2);
-    $('gwc-output-card').hidden = false;
-    $('gwc-out-head').textContent = `Balasan dari ${friendlyBrand(chosenBrand)}`;
-    $('gwc-out-text').textContent = txt;
-    if (res.thread_url) {
-      $('gwc-out-thread').hidden = false;
-      $('gwc-out-thread').href = res.thread_url;
-    } else {
-      $('gwc-out-thread').hidden = true;
-    }
-  } catch (err) {
-    toast(err.message);
-  } finally {
-    btn.disabled = false;
-    btn.replaceChildren(svgIcon('send'), origLabel || 'Kirim Pesan');
-  }
-});
-
-// ---------------- Bootstrap ----------------
-
-let resizeTimer;
-window.addEventListener('resize', () => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => {
-    if (STATE.currentView === 'overview' && STATE.agents.length) renderOverviewChart();
-  }, 180);
-});
+/* ---------------- Mulai ---------------- */
 
 (async function init() {
-  const hash = location.hash.replace('#', '');
-  if (VIEW_TITLES[hash]) switchView(hash);
+  if (!location.hash) history.replaceState(null, '', '#/beranda');
   try {
     const auth = await api('/api/auth/check');
     if (auth.authenticated) {
       showApp();
-      await refreshState(true);
-    } else {
-      showLogin();
-    }
+      route();
+      await refresh({ silent: true });
+    } else showLogin();
   } catch {
     showLogin();
   }

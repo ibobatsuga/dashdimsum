@@ -1,777 +1,127 @@
 <!DOCTYPE html>
-<html lang="id" data-theme="dark">
+<html lang="id" data-theme="light">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
-  <title>Dashboard — Campaign Control Center VPS-DIMSUM</title>
+  <meta name="theme-color" content="#eef1f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14171a" media="(prefers-color-scheme: dark)">
+  <title>Ruang Kendali Muse</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,650&family=Schibsted+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
+  <script>
+    // Terapkan tema sebelum halaman tergambar supaya tidak berkedip.
+    (function () {
+      var t = localStorage.getItem('rkm_theme') || 'system';
+      var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    })();
+  </script>
 </head>
 <body>
 
-<!-- Consistent Stroke SVG Icon System -->
-<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="i-brand" viewBox="0 0 24 24">
-    <circle cx="12" cy="5.2" r="2.3"/><circle cx="17.8" cy="8.6" r="2.3"/><circle cx="17.8" cy="15.4" r="2.3"/>
-    <circle cx="12" cy="18.8" r="2.3"/><circle cx="6.2" cy="15.4" r="2.3"/><circle cx="6.2" cy="8.6" r="2.3"/>
-  </symbol>
-  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></symbol>
-  <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></symbol>
-  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
-  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></symbol>
-  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
-  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
-  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/></symbol>
-  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
-  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
-  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></symbol>
-  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
-  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></symbol>
-  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
-  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
-  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
-  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
-  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
-  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></symbol>
-  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></symbol>
-  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></symbol>
-  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
-  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
-  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.5" y="5" width="3.5" height="14" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="5" width="3.5" height="14" rx="1" fill="currentColor" stroke="none"/></symbol>
-  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="7.5,5 19,12 7.5,19" fill="currentColor" stroke="none"/></symbol>
-  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none"/></symbol>
-  <symbol id="i-caption" viewBox="0 0 24 24"><path d="M4 7V5h11v2M9.5 5v14M6.5 19h6M16 11h4M18 9v8"/></symbol>
-  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-4.5-4.5L9 18"/></symbol>
-  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4.5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1V7m2.5 0v12a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2V7m3.5 4v5m3-5v5"/></symbol>
-  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
-  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5"/><path d="M11.2 11.8 20 3M16.5 6.5l2.5 2.5M14 9l2 2"/></symbol>
-  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a3 3 0 0 1-3 3H9l-5 3V5z"/><path d="m9 10 2 2 4-4"/></symbol>
+<!-- Ikon: satu set garis 1.75px, digambar sendiri -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-5.5h-5V20H5a1 1 0 0 1-1-1z"/></symbol>
+    <symbol id="i-campaign" viewBox="0 0 24 24"><path d="M4 10v4a1 1 0 0 0 1 1h2l6 4V5L7 9H5a1 1 0 0 0-1 1zM17 9a4 4 0 0 1 0 6M19.5 6.5a7.5 7.5 0 0 1 0 11"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13.5 6.2 5.6A1 1 0 0 1 7.2 5h9.6a1 1 0 0 1 1 .6L20 13.5V18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M4 13.5h4.5l1.5 2.5h4l1.5-2.5H20"/></symbol>
+    <symbol id="i-library" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.7"/><path d="m20.5 15-4.5-4.5L7 19"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9"/><path d="M19.5 4v5h-5"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M14 5h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-4M10 16l-4-4 4-4M6 12h10"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M20 4 9.5 14.5M20 4l-6.5 16-4-5.5L4 10.5z"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5.5 8.5 12l6.5 6.5"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m9 5.5 6.5 6.5L9 18.5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M13.5 5H19v5.5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M4 4l16 16M10 6a9.6 9.6 0 0 1 2-.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.4 3.2M6.6 7.6C4 9.3 2.5 12 2.5 12S6 18.5 12 18.5c1.6 0 3-.4 4.2-1.1M9.9 10a2.8 2.8 0 0 0 4 4"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 4h4M7 7l.8 11.2a1 1 0 0 0 1 .8h6.4a1 1 0 0 0 1-.8L17 7M10.5 10.5v5M13.5 10.5v5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17.2v.1"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.8"/><path d="M12 2.8v2M12 19.2v2M2.8 12h2M19.2 12h2M5.5 5.5l1.4 1.4M17.1 17.1l1.4 1.4M5.5 18.5l1.4-1.4M17.1 6.9l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.4-4.4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="14" r="4"/><path d="m11 11 8.5-8.5M16 6l2.5 2.5M14 8l2 2"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18.5a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 10a4.3 4.3 0 0 1-.5 8.5z"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8.5z"/><path d="M13.5 3.5v5h5M9 13h6M9 16.5h4"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5.5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4.5 3.5v-3.5H5a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3.5 5.5 13.5H12l-1 7 7.5-10H12z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0M15.5 5.5a3.2 3.2 0 0 1 0 6.2M17.5 13.6A5.5 5.5 0 0 1 20.5 19"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a3.5 3.5 0 0 0 5 0l3-3a3.5 3.5 0 0 0-5-5l-1 1M14 10a3.5 3.5 0 0 0-5 0l-3 3a3.5 3.5 0 0 0 5 5l1-1"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 12V6.5a1.5 1.5 0 0 1 3 0V11M11 10.5v-6a1.5 1.5 0 0 1 3 0v6M14 10.5V6a1.5 1.5 0 0 1 3 0v8.5a6 6 0 0 1-6 6h-.5A5.5 5.5 0 0 1 5.8 18L4 14.5a1.5 1.5 0 0 1 2.6-1.5L8 15"/></symbol>
+    <symbol id="i-mark" viewBox="0 0 32 32"><rect x="3" y="3" width="26" height="26" rx="8"/><circle cx="11" cy="11.5" r="2.1" fill="currentColor" stroke="none"/><circle cx="16" cy="11.5" r="2.1" fill="currentColor" stroke="none"/><circle cx="21" cy="11.5" r="2.1" fill="currentColor" stroke="none"/><circle cx="11" cy="20.5" r="2.1" fill="currentColor" stroke="none"/><circle cx="16" cy="20.5" r="2.1" fill="currentColor" stroke="none"/><circle cx="21" cy="20.5" r="2.1" fill="currentColor" stroke="none"/></symbol>
+  </defs>
 </svg>
 
-<!-- ================= LOGIN VIEW ================= -->
-<div class="login-screen" id="view-login" hidden>
-  <div class="login-card">
-    <div class="login-brand">
-      <svg class="i" style="width:28px;height:28px"><use href="#i-brand"/></svg>
-      <span>Dashboard</span>
+<!-- ============ LOGIN ============ -->
+<div class="login" id="view-login" hidden>
+  <form class="login-card" id="form-login" novalidate>
+    <div class="login-mark"><svg class="ic ic-mark"><use href="#i-mark"/></svg></div>
+    <h1>Ruang Kendali Muse</h1>
+    <p class="login-sub">Kendali campaign, persetujuan, dan laporan dari 6 Muse. Khusus pemilik.</p>
+    <label class="field-label" for="login-password">Password</label>
+    <div class="pw-field">
+      <input class="input" id="login-password" type="password" autocomplete="current-password" required placeholder="Masukkan password">
+      <button class="pw-toggle" type="button" id="btn-pw-eye" aria-label="Tampilkan password" aria-pressed="false"><svg class="ic"><use href="#i-eye"/></svg></button>
     </div>
-    <h1>Executive Campaign Control</h1>
-    <p class="login-sub">Kontrol campaign Sales &amp; Marketing 6 perusahaan (Start / Pause / Stop, Caption, dan Image Google Drive VPS-DIMSUM).</p>
-    <form id="form-login">
-      <label class="lbl" for="login-password">Password CEO</label>
-      <div class="pw-wrap">
-        <input class="in" id="login-password" type="password" required autocomplete="current-password" placeholder="Masukkan password akses">
-        <button class="pw-toggle" type="button" id="btn-pw-eye" aria-label="Tampilkan password"><svg class="i"><use href="#i-eye"/></svg></button>
-      </div>
-      <div class="msg" id="login-msg"></div>
-      <div class="modal-foot" style="justify-content:stretch">
-        <button class="btn btn-blue" type="submit" id="btn-login" style="width:100%">
-          <svg class="i"><use href="#i-send"/></svg>Masuk ke Dashboard
-        </button>
-      </div>
-    </form>
-  </div>
+    <p class="form-msg" id="login-msg" role="alert"></p>
+    <button class="btn btn-primary btn-block" type="submit" id="btn-login">Masuk</button>
+    <p class="login-foot">Sesi tersimpan di browser ini sampai Anda keluar.</p>
+  </form>
 </div>
 
-<!-- ================= MAIN APP SHELL ================= -->
-<div class="shell" id="view-app" hidden>
-  <header class="topbar">
+<!-- ============ APP ============ -->
+<div class="app" id="view-app" hidden>
+  <aside class="sidebar" aria-label="Navigasi utama">
     <div class="brand">
-      <span class="brand-logo"><svg class="i" style="width:28px;height:28px"><use href="#i-brand"/></svg></span>
-      <span>Dashboard</span>
+      <svg class="ic ic-mark"><use href="#i-mark"/></svg>
+      <span>Ruang Kendali</span>
     </div>
-
-    <nav class="nav" aria-label="Menu utama">
-      <button type="button" data-view="overview" aria-current="page"><svg class="i"><use href="#i-grid"/></svg>Overview</button>
-      <button type="button" data-view="kontrol"><svg class="i"><use href="#i-inbox"/></svg>Persetujuan &amp; Kontrol<span class="nav-badge" id="nav-q-badge" hidden>0</span></button>
-      <button type="button" data-view="media"><svg class="i"><use href="#i-box"/></svg>Media &amp; Drive</button>
-      <button type="button" data-view="laporan"><svg class="i"><use href="#i-doc"/></svg>Hasil &amp; Laporan</button>
-      <button type="button" data-view="tim"><svg class="i"><use href="#i-users"/></svg>Tim Muse</button>
-      <button type="button" data-view="gateway"><svg class="i"><use href="#i-cpu"/></svg>Gateway</button>
-    </nav>
-
-    <div class="top-actions">
-      <button class="icon-btn" type="button" id="btn-drive-settings" title="Pengaturan Koneksi Google Drive VPS-DIMSUM" aria-label="Pengaturan Google Drive">
-        <svg class="i"><use href="#i-settings"/></svg>
-        <span class="status-dot" id="drive-dot"></span>
-      </button>
-      <button class="icon-btn" type="button" id="btn-refresh" title="Sinkronkan dari vps-dimsum" aria-label="Sinkronkan dari VM">
-        <svg class="i"><use href="#i-refresh"/></svg>
-      </button>
-      <button class="icon-btn" type="button" id="btn-logout" title="Keluar" aria-label="Keluar">
-        <svg class="i"><use href="#i-logout"/></svg>
-      </button>
-      <div class="avatar-me" title="CEO — 6 Perusahaan">CEO</div>
-    </div>
-  </header>
-
-  <aside class="rail" aria-label="Pintasan samping">
-    <button class="rail-btn" type="button" data-view="overview" title="Overview &amp; Action Center" aria-label="Overview" aria-current="page"><svg class="i"><use href="#i-grid"/></svg></button>
-    <button class="rail-btn" type="button" data-view="kontrol" title="Persetujuan &amp; Kontrol Muse (Tanpa Browser Laptop Lama)" aria-label="Persetujuan &amp; Kontrol" style="position:relative"><svg class="i"><use href="#i-inbox"/></svg><span class="rail-dot" id="rail-q-dot" hidden></span></button>
-    <button class="rail-btn" type="button" data-view="media" title="Media &amp; Google Drive" aria-label="Media &amp; Google Drive"><svg class="i"><use href="#i-box"/></svg></button>
-    <button class="rail-btn" type="button" data-view="laporan" title="Hasil &amp; Laporan Muse" aria-label="Hasil &amp; Laporan Muse"><svg class="i"><use href="#i-doc"/></svg></button>
-    <button class="rail-btn" type="button" data-view="tim" title="Tim 6 Muse" aria-label="Tim 6 Muse"><svg class="i"><use href="#i-users"/></svg></button>
-    <button class="rail-btn" type="button" data-view="gateway" title="Gateway" aria-label="Gateway"><svg class="i"><use href="#i-cpu"/></svg></button>
-    <div class="rail-spacer"></div>
-    <div class="theme-stack" role="group" aria-label="Tema tampilan">
-      <button class="rail-btn theme-active" type="button" id="btn-theme-dark" title="Mode Gelap" aria-label="Mode Gelap"><svg class="i"><use href="#i-moon"/></svg></button>
-      <button class="rail-btn" type="button" id="btn-theme-light" title="Mode Terang" aria-label="Mode Terang"><svg class="i"><use href="#i-sun"/></svg></button>
+    <nav class="nav" id="nav-side"></nav>
+    <div class="sidebar-foot">
+      <div class="sync-line" id="sync-side"></div>
+      <button class="nav-item" type="button" data-action="logout"><svg class="ic"><use href="#i-logout"/></svg><span>Keluar</span></button>
     </div>
   </aside>
 
-  <main>
-    <div class="page-head">
-      <h1 id="page-title">Command Overview</h1>
-      <div class="head-actions">
-        <a class="btn btn-ghost" href="https://drive.google.com/drive/folders/13gd4ud4YdFth9FLFZaPjwztvewQ4PSlP?usp=drive_link" target="_blank" rel="noopener">
-          <svg class="i"><use href="#i-folder"/></svg>Google Drive<svg class="i" style="width:15px;height:15px"><use href="#i-ext"/></svg>
-        </a>
-        <button class="btn" type="button" id="btn-top-upload">
-          <svg class="i"><use href="#i-upload"/></svg>Upload ke Drive
-        </button>
-      </div>
+  <header class="topbar">
+    <div class="brand"><svg class="ic ic-mark"><use href="#i-mark"/></svg><span id="topbar-title">Ruang Kendali</span></div>
+    <div class="topbar-actions">
+      <button class="icon-btn" type="button" data-action="refresh" aria-label="Sinkronkan sekarang"><svg class="ic"><use href="#i-refresh"/></svg></button>
     </div>
+  </header>
 
-    <!-- ===== VIEW 1: OVERVIEW & CAMPAIGN ACTION CENTER ===== -->
-    <section id="sec-overview">
-      <div class="grid-top">
-        <div class="card">
-          <div class="card-head">
-            <h2>Performa Campaign &amp; Aktivitas Muse</h2>
-            <div class="card-tools">
-              <button class="icon-btn sm" type="button" data-goto="laporan" title="Lihat laporan outreach" aria-label="Lihat laporan outreach"><svg class="i" style="width:16px;height:16px"><use href="#i-ext"/></svg></button>
-            </div>
-          </div>
-          <div class="bars-wrap">
-            <div class="y-axis" id="y-axis"></div>
-            <div class="plot" id="plot"></div>
-          </div>
-        </div>
+  <main class="main" id="main" tabindex="-1"></main>
 
-        <div class="card">
-          <div class="card-head">
-            <h2>Status Campaign &amp; Media</h2>
-            <div class="card-tools">
-              <button class="icon-btn sm" type="button" data-goto="media" title="Buka pustaka media Drive" aria-label="Buka pustaka media Drive"><svg class="i" style="width:16px;height:16px"><use href="#i-ext"/></svg></button>
-            </div>
-          </div>
-          <div class="metric-row">
-            <span class="stat-big" id="stat-running">0/6</span>
-            <span class="stat-unit">campaign jalan</span>
-            <span class="gain-pill" id="stat-reports-pill">0 laporan</span>
-          </div>
-          <div class="muted small" id="stat-vm-sub">Memuat status vps-dimsum &amp; Google Drive...</div>
-          <div class="stems-grid" id="stems-grid"></div>
-        </div>
-      </div>
-
-      <!-- Active Filters Row -->
-      <div class="filters-bar" style="margin-top:20px">
-        <span class="filters-title">Filter Aktif <span class="count-dot" id="f-count">0</span></span>
-        <label class="filter-pill">
-          <span class="sr-only">Filter Muse</span>
-          <select id="f-agent"><option value="">Semua Muse (6)</option></select>
-          <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
-        </label>
-        <label class="filter-pill">
-          <span class="sr-only">Filter Status Campaign</span>
-          <select id="f-status">
-            <option value="">Semua Status</option>
-            <option value="running">Running (Sedang Jalan)</option>
-            <option value="paused">Paused / Hold (Ditahan)</option>
-            <option value="stopped">Stopped (Dihentikan)</option>
-          </select>
-          <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
-        </label>
-        <label class="filter-pill">
-          <span class="sr-only">Filter Channel</span>
-          <select id="f-channel">
-            <option value="">Semua Channel</option>
-            <option value="WhatsApp">WhatsApp</option>
-            <option value="Email">Email</option>
-            <option value="Instagram">Instagram</option>
-          </select>
-          <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
-        </label>
-        <label class="filter-pill">
-          <span class="sr-only">Filter Materi Media</span>
-          <select id="f-media">
-            <option value="">Semua Materi</option>
-            <option value="with">Dengan Image / Video</option>
-            <option value="without">Default Muse</option>
-          </select>
-          <span class="pill-ico"><svg class="i"><use href="#i-clip"/></svg></span>
-        </label>
-        <label class="filter-pill" style="flex:1.3 1 210px">
-          <span class="sr-only">Cari Muse atau isi caption</span>
-          <input id="f-q" type="search" placeholder="Cari Muse atau caption campaign...">
-          <span class="pill-ico"><svg class="i"><use href="#i-search"/></svg></span>
-        </label>
-      </div>
-
-      <!-- Campaign Action Center (Exact Mockup Layout) -->
-      <div class="card" style="margin-top:20px">
-        <div class="card-head ac-head-bar">
-          <h2>Action Center</h2>
-          <div class="seg-tabs" role="group" aria-label="Filter status campaign">
-            <button type="button" data-ac="all" aria-pressed="true">Semua Aktivitas</button>
-            <button type="button" data-ac="running" aria-pressed="false">Sedang Jalan</button>
-            <button type="button" data-ac="paused" aria-pressed="false">Dijeda / Stop</button>
-          </div>
-          <div class="card-tools">
-            <button class="btn btn-sm" type="button" id="btn-select-all-muse">
-              <svg class="i" style="width:16px;height:16px"><use href="#i-send"/></svg>Kontrol Semua Muse
-            </button>
-          </div>
-        </div>
-
-        <div class="ac-grid">
-          <!-- Left: 6 Muse + Semua Muse (Gabungan) with inline Pause/Start Campaign toggle -->
-          <div class="people-list" id="people-list" role="listbox" aria-label="Daftar Muse"></div>
-
-          <!-- Right: Royal Blue Campaign Control & Active Content Editor -->
-          <div class="blue-panel" id="blue-panel">
-            <div class="panel-head">
-              <div>
-                <div class="panel-col-lbl">Profil Muse</div>
-                <div class="panel-who">
-                  <div class="ava" id="p-ava">—</div>
-                  <div>
-                    <div class="panel-who-name" id="p-name">—</div>
-                    <div class="panel-who-role" id="p-role">—</div>
-                  </div>
-                </div>
-              </div>
-              <div>
-                <div class="panel-col-lbl">Peran</div>
-                <div class="panel-big" id="p-divisi">Pekerja</div>
-              </div>
-              <div>
-                <div class="panel-col-lbl">Kode Campaign</div>
-                <div class="panel-code-wrap">
-                  <span class="panel-big" id="p-code">#MUSE-01</span>
-                  <button class="btn-outline-white" type="button" id="btn-focus-edit">
-                    <svg class="i" style="width:14px;height:14px"><use href="#i-edit"/></svg>Edit Campaign
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <!-- Inner Card: Edit Campaign (Konten Aktif) -->
-            <div class="camp-editor-card">
-              <div class="camp-editor-top">
-                <div class="camp-editor-title">Edit Campaign (Konten Aktif)</div>
-                <span class="camp-unsaved-badge" id="c-dirty-indicator" hidden>Draft belum disimpan</span>
-              </div>
-
-              <div class="camp-two-col">
-                <!-- Left Box: Caption Campaign -->
-                <div class="camp-col-left">
-                  <label class="camp-field-lbl" for="c-caption">
-                    <svg class="i" style="width:16px;height:16px"><use href="#i-caption"/></svg>
-                    <span>Caption Campaign</span>
-                  </label>
-                  <textarea
-                    id="c-caption"
-                    class="camp-textarea"
-                    maxlength="2200"
-                    placeholder="Belum ada caption campaign.&#10;Tulis atau edit caption untuk campaign yang sedang berjalan..."
-                  ></textarea>
-                  <div class="camp-sub-row">
-                    <span class="camp-char-count" id="c-char-count">0 / 2.200</span>
-                  </div>
-                </div>
-
-                <!-- Right Box: Image Campaign -->
-                <div class="camp-col-right">
-                  <div class="camp-field-lbl">
-                    <svg class="i" style="width:16px;height:16px"><use href="#i-image"/></svg>
-                    <span>Image Campaign</span>
-                  </div>
-
-                  <div class="camp-media-row">
-                    <div class="camp-thumb-box" id="c-thumb-box" title="Klik untuk upload atau pratinjau gambar">
-                      <!-- Rendered dynamically: <img>, <video>, or landscape placeholder SVG -->
-                    </div>
-
-                    <div class="camp-media-info">
-                      <div class="camp-top-line">
-                        <div class="camp-file-name" id="c-img-name" hidden></div>
-                        <div class="camp-icon-actions">
-                          <button class="circle-white-btn" type="button" id="btn-img-preview" title="Lihat gambar / video" aria-label="Pratinjau gambar campaign">
-                            <svg class="i" style="width:16px;height:16px"><use href="#i-eye"/></svg>
-                          </button>
-                          <button class="circle-white-btn" type="button" id="btn-img-delete" title="Hapus gambar dari campaign" aria-label="Hapus gambar campaign">
-                            <svg class="i" style="width:16px;height:16px"><use href="#i-trash"/></svg>
-                          </button>
-                        </div>
-                      </div>
-
-                      <input id="c-file" type="file" accept="image/*,video/*" hidden>
-                      <button class="btn-upload-pill" type="button" id="btn-img-upload">
-                        <svg class="i" style="width:16px;height:16px"><use href="#i-upload"/></svg>
-                        <span>Ganti / Upload Image</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="camp-progress-wrap" id="c-upload-wrap" hidden>
-                    <div class="camp-progress-bar"><div class="camp-progress-fill" id="c-upload-fill"></div></div>
-                    <div class="camp-progress-txt" id="c-upload-txt">Mengunggah ke Google Drive VPS-DIMSUM...</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Bottom Bar: Channels on left, Discard & Save Campaign on right -->
-            <div class="camp-footer-bar">
-              <div class="channel-chips" id="c-channels" role="group" aria-label="Channel outreach aktif">
-                <button type="button" class="chan-chip" data-chan="WhatsApp" aria-pressed="true">WhatsApp</button>
-                <button type="button" class="chan-chip" data-chan="Email" aria-pressed="true">Email</button>
-                <button type="button" class="chan-chip" data-chan="Instagram" aria-pressed="true">Instagram</button>
-              </div>
-
-              <div class="camp-footer-btns">
-                <button class="btn-camp-discard" type="button" id="btn-camp-discard">
-                  <svg class="i" style="width:15px;height:15px"><use href="#i-x"/></svg>
-                  <span>Discard</span>
-                </button>
-                <button class="btn-camp-save" type="button" id="btn-camp-save">
-                  <svg class="i" style="width:16px;height:16px"><use href="#i-check"/></svg>
-                  <span id="btn-camp-save-lbl">Save Campaign</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ===== VIEW 1B: PERSETUJUAN & KONTROL MUSE (TANPA BROWSER LAPTOP LAMA) ===== -->
-    <section id="sec-kontrol" hidden>
-      <div class="gw-kpi-grid" id="ctrl-kpis"></div>
-
-      <!-- Panel 1: Kotak Permintaan Persetujuan & Pertanyaan dari Muse -->
-      <div class="card" style="margin-top:18px">
-        <div class="card-head" style="flex-wrap:wrap;gap:10px">
-          <div>
-            <h2>Permintaan Persetujuan &amp; Pertanyaan dari Muse</h2>
-            <p class="muted small" style="margin:4px 0 0">
-              Semua draf balasan klien, pilihan tindakan, dan pertanyaan dari 6 Muse masuk ke sini (`/data/workspace/questions/`). Anda bisa langsung menyetujui atau menjawab dari HP maupun laptop ini tanpa membuka laptop lama.
-            </p>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-sm btn-ghost" type="button" id="btn-scan-browser-cards">
-              <svg class="i" style="width:15px;height:15px"><use href="#i-refresh"/></svg>Cek Tombol Persetujuan Browser Server
-            </button>
-            <button class="btn btn-sm btn-ghost" type="button" id="btn-toggle-answered">
-              Riwayat Sudah Dijawab (<span id="ctrl-answered-count">0</span>)
-            </button>
-          </div>
-        </div>
-
-        <div id="ctrl-browser-cards" hidden style="margin-bottom:16px"></div>
-        <div id="ctrl-questions-list" style="display:flex;flex-direction:column;gap:14px"></div>
-        <div id="ctrl-answered-wrap" hidden style="margin-top:18px;padding-top:16px;border-top:1px solid var(--line)">
-          <h3 style="margin:0 0 10px">Riwayat Keputusan &amp; Jawaban Terkirim</h3>
-          <div id="ctrl-answered-list" style="display:flex;flex-direction:column;gap:10px"></div>
-        </div>
-      </div>
-
-      <!-- Panel 2: Kirim Perintah / Chat 2-Arah & Kotak Balasan Muse -->
-      <div class="split-grid" style="margin-top:18px">
-        <div class="card">
-          <div class="card-head">
-            <h2>Kirim Chat atau Perintah Resmi ke Muse</h2>
-          </div>
-          <p class="muted small" style="margin-top:0">
-            Terkirim langsung ke server `vps-dimsum` (`/data/workspace/tasks/inbox/`) dengan tanda resmi Dashboard CEO — tetap sampai dan dikerjakan walaupun browser `muse.ai` tidak sedang dibuka.
-          </p>
-
-          <form id="form-ctrl-send">
-            <div class="form-grid">
-              <div>
-                <label class="lbl" for="ctrl-target">Pilih Muse Tujuan</label>
-                <select class="in" id="ctrl-target"></select>
-              </div>
-              <div>
-                <label class="lbl" for="ctrl-mode">Jenis Instruksi</label>
-                <select class="in" id="ctrl-mode">
-                  <option value="chat">Chat &amp; Tanya Cepat (Dibalas ke Kotak Balasan)</option>
-                  <option value="task">Instruksi Tugas Resmi Dashboard (Langsung Eksekusi)</option>
-                </select>
-              </div>
-            </div>
-
-            <label class="lbl" for="ctrl-message">Isi Pesan / Keputusan / Tugas untuk Muse</label>
-            <textarea class="in" id="ctrl-message" rows="4" required placeholder="Contoh: Laporkan ringkasan pengiriman hari ini dan sisa stok leads resmi maupun sheet cadangan..."></textarea>
-
-            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
-              <button class="btn btn-sm btn-ghost" type="button" data-quick-msg="Laporkan status pengiriman hari ini (Email & WhatsApp), sisa stok leads di sheet utama dan sheet riset cadangan, serta kendala bila ada.">Template: Cek Status Hari Ini</button>
-              <button class="btn btn-sm btn-ghost" type="button" data-quick-msg="Jalankan pengiriman campaign RUNNING hari ini sesuai kuota harian dan aturan anti-duplikat. Bila PokoBot lambat, gunakan jalur cadangan /data/workspace/outbox/wa/.">Template: Jalankan Kuota Harian</button>
-            </div>
-
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px">
-              <span class="muted small">Otomatis menyertakan otorisasi resmi Dashboard CEO (`dashdimsum.vercel.app`).</span>
-              <button class="btn btn-blue" type="submit" id="btn-ctrl-submit">
-                <svg class="i"><use href="#i-send"/></svg>Kirim ke Muse Sekarang
-              </button>
-            </div>
-          </form>
-        </div>
-
-        <div class="card">
-          <div class="card-head" style="flex-wrap:wrap;gap:8px">
-            <h2>Balasan Chat Muse &amp; Antrean Tugas</h2>
-            <span class="chip c-in-progress" id="ctrl-inbox-pill">0 antre</span>
-          </div>
-          <div id="ctrl-replies-list" style="display:flex;flex-direction:column;gap:10px"></div>
-
-          <h3 style="margin:18px 0 10px">Tugas Sedang Antre / Dikerjakan di Server</h3>
-          <div id="ctrl-tasks-queue" style="display:flex;flex-direction:column;gap:8px"></div>
-        </div>
-      </div>
-
-      <!-- Panel 3: Status 6 Muse & Cara Pindah Login dari Laptop Rusak -->
-      <div class="card" style="margin-top:18px">
-        <div class="card-head" style="flex-wrap:wrap;gap:10px">
-          <h2>Status Jalur Kendali 6 Muse &amp; Pemulihan Tanpa Laptop Lama</h2>
-        </div>
-        <div class="gw-warn-box" style="margin-top:0;margin-bottom:14px">
-          <strong>Penting — Akun `muse.ai` TIDAK terkunci di laptop yang rusak:</strong>
-          <div class="small" style="margin-top:4px">
-            1. Seluruh 6 Muse berjalan di cloud Meta 24/7 dan tetap terhubung ke server `vps-dimsum` meskipun laptop lama mati total.<br>
-            2. Untuk kontrol harian (Start/Pause/Stop Campaign, ganti Caption &amp; Gambar, jawab pertanyaan di atas, kirim tugas Dashboard, dan kirim WA via WAHA server), Anda cukup memakai halaman <b>Persetujuan &amp; Kontrol</b> ini dari HP atau laptop sekarang.<br>
-            3. Bila sewaktu-waktu Anda ingin membuka chat asli `muse.ai` (misalnya login ulang sesi browser), cukup buka <a href="https://muse.ai" target="_blank" rel="noopener">https://muse.ai</a> di laptop/HP yang Anda pegang sekarang → masukkan email Gmail unit tersebut → masukkan <b>6 angka kode OTP yang masuk ke Gmail</b> (tanpa perlu data apa pun dari laptop yang rusak).
-          </div>
-        </div>
-        <div class="gw-combo-grid" id="ctrl-muse-matrix"></div>
-      </div>
-    </section>
-
-    <!-- ===== VIEW 2: MEDIA & GOOGLE DRIVE VPS-DIMSUM ===== -->
-    <section id="sec-media" hidden>
-      <div class="card drive-banner">
-        <div>
-          <h2>Pustaka Media Campaign — Google Drive VPS-DIMSUM</h2>
-          <p class="muted" style="margin:4px 0 0" id="drive-banner-desc">
-            Semua gambar &amp; video campaign disimpan otomatis ke folder Google Drive VPS-DIMSUM dan disalin ke `/data/workspace/media` agar seluruh 6 Muse dapat langsung menggunakannya.
-          </p>
-        </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button class="btn btn-blue" type="button" id="btn-open-upload-modal">
-            <svg class="i"><use href="#i-upload"/></svg>Upload Media Baru
-          </button>
-          <button class="btn btn-ghost" type="button" id="btn-sync-drive">
-            <svg class="i"><use href="#i-refresh"/></svg>Sync Media ke Drive
-          </button>
-          <button class="btn btn-ghost" type="button" id="btn-config-drive-2">
-            <svg class="i"><use href="#i-settings"/></svg>Koneksi Drive
-          </button>
-        </div>
-      </div>
-
-      <div class="media-grid" id="media-grid" style="margin-top:18px"></div>
-    </section>
-
-    <!-- ===== VIEW 3: HASIL & LAPORAN OUTREACH MUSE ===== -->
-    <section id="sec-laporan" hidden>
-      <div class="split-grid">
-        <div class="card">
-          <div class="card-head" style="flex-wrap:wrap">
-            <h2>Laporan Outreach Muse (Sudah Dikerjakan &amp; Akan Datang)</h2>
-            <div class="seg-tabs" role="group" aria-label="Filter jenis laporan">
-              <button type="button" data-rep="all" aria-pressed="true">Semua</button>
-              <button type="button" data-rep="done" aria-pressed="false">Sudah Dikerjakan</button>
-              <button type="button" data-rep="upcoming" aria-pressed="false">Akan Datang</button>
-            </div>
-          </div>
-          <div id="outputs-list" style="display:flex;flex-direction:column;gap:12px"></div>
-        </div>
-        <div class="card">
-          <div class="card-head">
-            <h2>Live Status `KANBAN.md` &amp; Log Aktivitas CEO</h2>
-          </div>
-          <div class="code-block" id="kanban-raw">Memuat status campaign...</div>
-          <h3 style="margin-top:18px;margin-bottom:10px">Riwayat Perubahan Campaign</h3>
-          <div id="activity-list" style="display:flex;flex-direction:column;gap:8px"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ===== VIEW 4: DIREKTORI 6 MUSE ===== -->
-    <section id="sec-tim" hidden>
-      <div class="muse-grid" id="muse-grid"></div>
-    </section>
-
-    <!-- ===== VIEW 5: IVO GATEWAY (Bahasa Ramah Pengguna Awam) ===== -->
-    <section id="sec-gateway" hidden>
-      <div class="gw-kpi-grid" id="gw-kpis"></div>
-
-      <div class="card" style="margin-bottom:18px">
-        <div class="card-head" style="flex-wrap:wrap;gap:10px">
-          <h2>Pusat Koneksi &amp; Kendali Muse (6 Perusahaan)</h2>
-          <div class="seg-tabs" role="group" aria-label="Menu Koneksi Muse">
-            <button type="button" data-gwtab="combos" aria-pressed="true">6 Perusahaan</button>
-            <button type="button" data-gwtab="chat" aria-pressed="false">Chat Langsung</button>
-            <button type="button" data-gwtab="tasks" aria-pressed="false">Titip Tugas</button>
-            <button type="button" data-gwtab="accounts" aria-pressed="false">Akun Login Muse</button>
-            <button type="button" data-gwtab="keys" aria-pressed="false">Hak Akses Tim</button>
-            <button type="button" data-gwtab="requests" aria-pressed="false">Riwayat Aktivitas</button>
-          </div>
-        </div>
-
-        <!-- Sub-pane 1: 6 Perusahaan (Combos) -->
-        <div id="gwp-combos">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-            <span class="muted small">Setiap perusahaan punya jalur obrolan khusus ke Muse masing-masing supaya konteks pekerjaan selalu nyambung dan tidak tercampur antar brand.</span>
-            <button class="btn btn-blue btn-sm" type="button" id="btn-gw-new-combo">+ Tambah Jalur Brand</button>
-          </div>
-          <div class="gw-combo-grid" id="gw-combos-list"></div>
-        </div>
-
-        <!-- Sub-pane 2: Chat Langsung -->
-        <div id="gwp-chat" hidden>
-          <p class="muted small" style="margin:0 0 14px">Kirim pesan atau pertanyaan langsung ke Muse perusahaan yang dipilih dan lihat balasannya saat ini juga.</p>
-          <form id="form-gw-chat" style="padding:16px;border-radius:18px;background:var(--surface-subtle);border:1px solid var(--line)">
-            <div class="form-grid">
-              <div>
-                <label class="lbl" for="gwc-model">Pilih Perusahaan / Brand</label>
-                <select class="in" id="gwc-model"></select>
-              </div>
-              <div>
-                <label class="lbl" for="gwc-user">Nama Pengirim</label>
-                <input class="in" id="gwc-user" type="text" value="CEO" placeholder="Misal: CEO">
-              </div>
-            </div>
-            <label class="lbl" for="gwc-prompt">Tulis Pesan atau Instruksi</label>
-            <textarea class="in" id="gwc-prompt" rows="3" required placeholder="Contoh: Buatkan ide caption penawaran minggu ini untuk calon klien baru..."></textarea>
-            <div style="display:flex;justify-content:flex-end;margin-top:10px">
-              <button class="btn btn-blue" type="submit" id="btn-gwc-send"><svg class="i"><use href="#i-send"/></svg>Kirim Pesan</button>
-            </div>
-          </form>
-          <div class="card" id="gwc-output-card" style="margin-top:14px" hidden>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px">
-              <strong id="gwc-out-head">Balasan Muse</strong>
-              <a id="gwc-out-thread" href="#" target="_blank" rel="noopener" class="small" hidden>Buka Ruang Obrolan di Muse</a>
-            </div>
-            <div class="code-block" id="gwc-out-text" style="white-space:pre-wrap"></div>
-          </div>
-        </div>
-
-        <!-- Sub-pane 3: Titip Tugas (Background Tasks) -->
-        <div id="gwp-tasks" hidden>
-          <form id="form-gw-task" style="margin-bottom:18px;padding:16px;border-radius:18px;background:var(--surface-subtle);border:1px solid var(--line)">
-            <div style="font-weight:700;margin-bottom:4px">Titipkan Pekerjaan ke Muse (Jalan di Belakang Layar)</div>
-            <p class="muted small" style="margin:0 0 12px">Cocok untuk pekerjaan yang agak lama seperti membuat gambar, membuat video, atau menyusun laporan panjang. Anda tidak perlu menunggu di layar ini.</p>
-            <div class="form-grid">
-              <div>
-                <label class="lbl" for="gwt-model">Pilih Tujuan Pekerjaan</label>
-                <select class="in" id="gwt-model"></select>
-              </div>
-              <div>
-                <label class="lbl" for="gwt-idem">Kode Pencegah Tugas Dobel (Boleh Dikosongkan)</label>
-                <input class="in" id="gwt-idem" type="text" placeholder="Opsional, misal: promo-senin">
-              </div>
-            </div>
-            <label class="lbl" for="gwt-prompt">Apa yang Ingin Dikerjakan?</label>
-            <textarea class="in" id="gwt-prompt" rows="2" required placeholder="Tulis detail pekerjaan yang ingin dijalankan oleh Muse..."></textarea>
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-top:10px">
-              <span class="muted small" id="gwt-hook-info">Begitu selesai, hasilnya otomatis masuk ke menu Hasil &amp; Laporan di Dashboard ini.</span>
-              <button class="btn btn-blue btn-sm" type="submit" id="btn-gwt-submit"><svg class="i" style="width:15px;height:15px"><use href="#i-send"/></svg>Jalankan Tugas</button>
-            </div>
-          </form>
-
-          <h3 style="margin:8px 0 10px">Daftar Tugas yang Sedang Dikerjakan / Selesai</h3>
-          <div class="gw-table-wrap">
-            <table class="gw-table">
-              <thead><tr><th>Kode Tugas</th><th>Tujuan</th><th>Jenis</th><th>Status Pekerjaan</th><th>Laporan ke Dashboard</th><th>Waktu Kerja</th><th>Hasil</th><th>Tindakan</th></tr></thead>
-              <tbody id="gw-tasks-tbody"></tbody>
-            </table>
-          </div>
-
-          <h3 style="margin:18px 0 10px">Notifikasi Tugas Selesai Terbaru</h3>
-          <div id="gw-events-list" style="display:flex;flex-direction:column;gap:8px"></div>
-        </div>
-
-        <!-- Sub-pane 4: Akun Login Muse -->
-        <div id="gwp-accounts" hidden>
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-            <span class="muted small">Daftar akun <a href="https://muse.ai" target="_blank" rel="noopener">muse.ai</a> milik 6 perusahaan. Bila tertulis <b>Belum Login</b>, klik <b>Hubungkan Login</b> untuk menempel sesi akun Muse Anda.</span>
-            <button class="btn btn-blue btn-sm" type="button" id="btn-gw-new-acc">+ Tambah Akun Muse</button>
-          </div>
-          <div class="gw-combo-grid" id="gw-accounts-list"></div>
-        </div>
-
-        <!-- Sub-pane 5: Hak Akses Tim -->
-        <div id="gwp-keys" hidden>
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px">
-            <span class="muted small">Atur siapa saja pimpinan atau asisten yang boleh terhubung, serta batasi perusahaan mana saja yang boleh mereka buka.</span>
-            <button class="btn btn-blue btn-sm" type="button" id="btn-gw-new-key"><svg class="i" style="width:15px;height:15px"><use href="#i-key"/></svg>+ Buat Akses Baru</button>
-          </div>
-          <div class="gw-table-wrap">
-            <table class="gw-table">
-              <thead><tr><th>Pemegang Akses</th><th>Kode Pengenal</th><th>Perusahaan yang Diizinkan</th><th>Status</th><th>Dipakai Hari Ini</th><th>Kendala</th><th>Pengaturan</th></tr></thead>
-              <tbody id="gw-keys-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Sub-pane 6: Riwayat Aktivitas -->
-        <div id="gwp-requests" hidden>
-          <div class="filters-bar" style="margin-bottom:14px">
-            <label class="filter-pill">
-              <span class="sr-only">Filter Pemegang Akses</span>
-              <select id="gwr-key"><option value="">Semua Pemegang Akses</option></select>
-              <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
-            </label>
-            <label class="filter-pill">
-              <span class="sr-only">Filter Perusahaan</span>
-              <select id="gwr-combo"><option value="">Semua Perusahaan</option></select>
-              <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
-            </label>
-            <label class="filter-pill">
-              <span class="sr-only">Filter Hasil</span>
-              <select id="gwr-status">
-                <option value="">Semua Hasil</option>
-                <option value="2xx">Berhasil</option>
-                <option value="denied">Ditolak (Tidak Punya Izin Brand)</option>
-                <option value="failed">Tugas Gagal</option>
-                <option value="5xx">Gangguan Koneksi Muse</option>
-              </select>
-              <span class="pill-ico"><svg class="i"><use href="#i-down"/></svg></span>
-            </label>
-            <button class="btn btn-sm btn-ghost" type="button" id="btn-gwr-filter"><svg class="i" style="width:15px;height:15px"><use href="#i-refresh"/></svg>Saring Riwayat</button>
-          </div>
-          <div class="gw-table-wrap">
-            <table class="gw-table">
-              <thead><tr><th>Jam</th><th>Aktivitas</th><th>Perusahaan / Tujuan</th><th>Oleh Siapa</th><th>Akun Muse</th><th>Hasil</th><th>Kecepatan</th></tr></thead>
-              <tbody id="gw-req-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
+  <nav class="tabbar" id="nav-bottom" aria-label="Navigasi utama"></nav>
 </div>
 
-<!-- ================= MODAL 1: LIGHTBOX PREVIEW IMAGE / VIDEO ================= -->
-<div class="scrim" id="modal-preview" hidden>
-  <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="mp-heading">
-    <div class="card-head" style="margin-bottom:12px">
-      <h2 id="mp-heading">Pratinjau Media Campaign</h2>
-      <button class="icon-btn sm" type="button" data-close aria-label="Tutup"><svg class="i"><use href="#i-x"/></svg></button>
-    </div>
-    <div class="lightbox-stage" id="mp-stage"></div>
-    <div class="modal-foot" style="justify-content:space-between">
-      <span class="muted small" id="mp-meta"></span>
-      <div style="display:flex;gap:10px;flex-wrap:wrap">
-        <a class="btn btn-ghost" id="mp-drive-link" href="https://drive.google.com/drive/folders/13gd4ud4YdFth9FLFZaPjwztvewQ4PSlP" target="_blank" rel="noopener">
-          <svg class="i"><use href="#i-ext"/></svg>Buka di Google Drive
-        </a>
-        <button class="btn btn-blue" type="button" data-close>Tutup</button>
-      </div>
-    </div>
-  </div>
-</div>
+<dialog class="dialog" id="dialog" aria-labelledby="dialog-title">
+  <form method="dialog" class="dialog-inner" id="dialog-form">
+    <header class="dialog-head">
+      <h2 id="dialog-title"></h2>
+      <button class="icon-btn" type="button" data-dialog-close aria-label="Tutup"><svg class="ic"><use href="#i-x"/></svg></button>
+    </header>
+    <div class="dialog-body" id="dialog-body"></div>
+    <p class="form-msg" id="dialog-msg" role="alert"></p>
+    <footer class="dialog-foot" id="dialog-foot"></footer>
+  </form>
+</dialog>
 
-<!-- ================= MODAL 2: STANDALONE UPLOAD MEDIA KE DRIVE ================= -->
-<div class="scrim" id="modal-upload" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mu-heading">
-    <div class="card-head" style="margin-bottom:8px">
-      <h2 id="mu-heading">Upload Gambar / Video ke Google Drive VPS-DIMSUM</h2>
-      <button class="icon-btn sm" type="button" data-close aria-label="Tutup"><svg class="i"><use href="#i-x"/></svg></button>
-    </div>
-    <form id="form-upload-only">
-      <label class="lbl" for="u-agent">Langsung Pasang sebagai Image Campaign untuk Muse</label>
-      <select class="in" id="u-agent"></select>
-
-      <label class="lbl" for="u-files">Pilih File Gambar / Video</label>
-      <input class="in" id="u-files" type="file" required accept="image/*,video/*">
-
-      <div class="progress-bar" id="u-bar" hidden><div class="progress-fill" id="u-fill"></div></div>
-      <div class="msg" id="u-msg"></div>
-      <div class="modal-foot">
-        <button class="btn btn-ghost" type="button" data-close>Batal</button>
-        <button class="btn btn-blue" type="submit" id="btn-submit-upload"><svg class="i"><use href="#i-upload"/></svg>Unggah &amp; Simpan</button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<!-- ================= MODAL 3: PENGATURAN GOOGLE DRIVE BRIDGE ================= -->
-<div class="scrim" id="modal-drive" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mdrv-heading">
-    <div class="card-head" style="margin-bottom:8px">
-      <h2 id="mdrv-heading">Koneksi Otomatis Google Drive VPS-DIMSUM</h2>
-      <button class="icon-btn sm" type="button" data-close aria-label="Tutup"><svg class="i"><use href="#i-x"/></svg></button>
-    </div>
-    <p class="muted small" style="margin-top:0">
-      Target Folder: <a href="https://drive.google.com/drive/folders/13gd4ud4YdFth9FLFZaPjwztvewQ4PSlP" target="_blank" rel="noopener">13gd4ud4YdFth9FLFZaPjwztvewQ4PSlP (VPS-DIMSUM)</a>. Setiap gambar/video campaign yang di-upload di Dashboard otomatis masuk ke folder Google Drive tersebut.
-    </p>
-
-    <form id="form-drive">
-      <div class="form-grid">
-        <div>
-          <label class="lbl" for="drv-mode">Metode Koneksi</label>
-          <select class="in" id="drv-mode">
-            <option value="apps_script">Google Apps Script Web App (Aktif · Tanpa GCP)</option>
-            <option value="oauth">Google OAuth Refresh Token JSON (Video Besar 5GB)</option>
-            <option value="service_account">Google Service Account JSON</option>
-          </select>
-        </div>
-        <div>
-          <label class="lbl" for="drv-folder">Google Drive Folder ID</label>
-          <input class="in" id="drv-folder" value="13gd4ud4YdFth9FLFZaPjwztvewQ4PSlP" required>
-        </div>
-      </div>
-
-      <div id="drv-pane-script">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;margin-bottom:6px">
-          <span class="lbl" style="margin:0">1. Salin kode ini ke <a href="https://script.google.com" target="_blank" rel="noopener">script.google.com</a> → Deploy as Web App (Anyone)</span>
-          <button class="btn btn-sm" type="button" id="btn-copy-gas"><svg class="i" style="width:14px;height:14px"><use href="#i-copy"/></svg>Salin Kode Script</button>
-        </div>
-        <div class="code-block" id="gas-template" style="max-height:150px"></div>
-
-        <label class="lbl" for="drv-script-url">2. Tempel Web App URL (`https://script.google.com/macros/s/.../exec`)</label>
-        <input class="in" id="drv-script-url" type="url" placeholder="Biarkan kosong bila URL yang sudah terhubung tidak diganti">
-      </div>
-
-      <div id="drv-pane-oauth" hidden>
-        <label class="lbl" for="drv-oauth-json">JSON OAuth (`{"client_id","client_secret","refresh_token"}`)</label>
-        <textarea class="in" id="drv-oauth-json" placeholder='{"client_id":"...","client_secret":"...","refresh_token":"..."}'></textarea>
-      </div>
-
-      <div id="drv-pane-sa" hidden>
-        <label class="lbl" for="drv-sa-json">Service Account JSON (Pastikan email SA diberi akses Editor ke folder VPS-DIMSUM)</label>
-        <textarea class="in" id="drv-sa-json" placeholder='{"client_email":"...","private_key":"-----BEGIN PRIVATE KEY-----..."}'></textarea>
-      </div>
-
-      <div class="msg" id="drv-msg"></div>
-      <div class="modal-foot">
-        <button class="btn btn-ghost" type="button" data-close>Tutup</button>
-        <button class="btn btn-blue" type="submit" id="btn-save-drv"><svg class="i"><use href="#i-check"/></svg>Uji &amp; Simpan Koneksi</button>
-      </div>
-    </form>
-  </div>
-</div>
-
-<div class="scrim" id="modal-gw" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mgw-heading">
-    <div class="card-head" style="margin-bottom:8px">
-      <h2 id="mgw-heading">Pengaturan Gateway</h2>
-      <button class="icon-btn sm" type="button" data-close aria-label="Tutup"><svg class="i"><use href="#i-x"/></svg></button>
-    </div>
-    <div id="mgw-body"></div>
-    <div class="msg" id="mgw-msg"></div>
-    <div class="modal-foot" id="mgw-foot"></div>
-  </div>
-</div>
-
-<div class="toast" id="toast" hidden></div>
+<div class="toast-wrap" aria-live="polite" aria-atomic="true"><div class="toast" id="toast" hidden></div></div>
 
 <script type="module" src="/app.js"></script>
 </body>
